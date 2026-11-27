@@ -11,11 +11,14 @@ For now it holds the run's values and the run machine:
   `NODE_SLOT_STATES`); `Trigger` (what created a run) and `StepOutcome` (how one run of a node
   ended; a step is a record, not a state).
 - `dto/`, one frozen, slotted dataclass per file: `Run` (every column of the `runs` table),
-  `NewRun`, `RunUpdate`, `RunStep`, `Progress`, `ApprovalRequest`, `ApprovalRecord` and
-  `StateChange`; and what a segment can end as: `Finished`, `Paused`, `Stopped`,
-  `NodeFailed`, `Cancelled`, `Released`. `segment_outcome_dto.py` holds the two unions:
-  `SegmentReport` is what a child process may write, and `SegmentOutcome` adds `Cancelled`
-  and `Released`, which only the worker parent knows about.
+  `NewRun`, `RunStep`, `Progress`, `ApprovalRequest`, `ApprovalRecord` and `StateChange`;
+  and what a segment can end as: `Finished`, `Paused`, `Stopped`, `NodeFailed`,
+  `Cancelled`, `Released`. Two files are not dataclasses, and the conventions test lists
+  them as exceptions. `RunUpdate` is a `TypedDict` with `total=False`, because a partial
+  update has to tell a key left out from a key set to `None`. `segment_outcome_dto.py`
+  holds the two unions: `SegmentReport` is what a child process may write, and
+  `SegmentOutcome` adds `Cancelled` and `Released`, which only the worker parent knows
+  about.
 - `machines/run_machine.py`: `RUN_MACHINE`, the run's whole lifecycle, eleven states and
   sixteen events. It is the only place that says where an event leads; nothing assigns a
   state.

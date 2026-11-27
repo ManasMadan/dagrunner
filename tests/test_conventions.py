@@ -35,6 +35,18 @@ ROLE_FOLDERS = frozenset(
     }
 )
 ONE_CLASS_FOLDERS = frozenset({"dto", "services", "repositories", "models", "errors", "schemas"})
+# The one root of every error in the repo.
+ROOT_ERROR = (PurePosixPath("core/errors/base_error.py"), "BaseError")
+# Files in dto/ that are not a frozen, slotted dataclass, and why each is allowed.
+DTO_EXEMPT = {
+    PurePosixPath("modules/runs/dto/run_update_dto.py"): (
+        "RunUpdate is a TypedDict with total=False: a partial update must tell a key left out "
+        "from a key set to None, which a dataclass field cannot"
+    ),
+    PurePosixPath("modules/runs/dto/segment_outcome_dto.py"): (
+        "type aliases naming the unions of the outcome DTOs, which are dataclasses themselves"
+    ),
+}
 # File names that may repeat: package files, entry points and each errors folder's base.
 SHARED_NAMES = frozenset({"__init__.py", "main.py", "base_error.py"})
 HEAVY = ("sqlalchemy", "fastapi", "pika", "langchain_core", "langgraph")
@@ -123,18 +135,23 @@ def sources(root: Path) -> list[Source]:
     ]
 
 
-def imported_names(source: Source) -> list[str]:
-    """The dotted names a file imports, with relative imports resolved to absolute ones."""
-    names: list[str] = []
+def import_module(source: Source, node: ast.ImportFrom) -> str:
+    """The absolute module a `from ... import` reads from, a relative one resolved."""
     package = source.module_name().split(".")
     if source.rel.name != "__init__.py":
         package = package[:-1]
+    base = package[: len(package) - node.level + 1] if node.level else []
+    return ".".join([*base, *([node.module] if node.module else [])])
+
+
+def imported_names(source: Source) -> list[str]:
+    """The dotted names a file imports, with relative imports resolved to absolute ones."""
+    names: list[str] = []
     for node in ast.walk(source.tree):
         if isinstance(node, ast.Import):
             names += [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
-            base = package[: len(package) - node.level + 1] if node.level else []
-            module = ".".join([*base, *([node.module] if node.module else [])])
+            module = import_module(source, node)
             names += [f"{module}.{alias.name}" for alias in node.names]
     return names
 
@@ -160,6 +177,23 @@ def check_role_folders(root: Path) -> list[str]:
     return found
 
 
+def check_module_level_classes(root: Path) -> list[str]:
+    """Every class sits at module level, so the checks that read a file's top level see it.
+
+    A class nested in another class, a function or an `if` block would slip past the one-class
+    rule, the error rules and the DTO rule, and none of the code needs one.
+    """
+    found: list[str] = []
+    for source in sources(root):
+        top = {id(node) for node in source.tree.body}
+        found += [
+            f"{source.rel}:{node.lineno}: {node.name} is not at module level"
+            for node in ast.walk(source.tree)
+            if isinstance(node, ast.ClassDef) and id(node) not in top
+        ]
+    return found
+
+
 def check_one_public_class(root: Path) -> list[str]:
     """A file under dto/, services/, repositories/, models/, errors/ or schemas/ has one class."""
     found: list[str] = []
@@ -173,6 +207,46 @@ def check_one_public_class(root: Path) -> list[str]:
         ]
         if len(public) > 1:
             found.append(f"{source.rel} holds {len(public)} public classes: {', '.join(public)}")
+    return found
+
+
+def is_frozen_slotted_dataclass(node: ast.ClassDef) -> bool:
+    """Whether a class is decorated `@dataclass(frozen=True, slots=True)`."""
+    for decorator in node.decorator_list:
+        if isinstance(decorator, ast.Call) and base_name(decorator.func) == "dataclass":
+            flags = {
+                keyword.arg
+                for keyword in decorator.keywords
+                if isinstance(keyword.value, ast.Constant) and keyword.value.value is True
+            }
+            if {"frozen", "slots"} <= flags:
+                return True
+    return False
+
+
+def check_dtos(root: Path) -> list[str]:
+    """Each file in dto/ holds a DTO, and each public class there is a frozen, slotted dataclass.
+
+    The files in DTO_EXEMPT are left alone, each for the reason it gives.
+    """
+    found: list[str] = []
+    for source in sources(root):
+        if "dto" not in source.folders or source.rel.name == "__init__.py":
+            continue
+        if source.rel in DTO_EXEMPT:
+            continue
+        public = [
+            node
+            for node in source.tree.body
+            if isinstance(node, ast.ClassDef) and not node.name.startswith("_")
+        ]
+        if not public:
+            found.append(f"{source.rel} holds no DTO")
+        found += [
+            f"{source.rel}: {node.name} is not a frozen, slotted dataclass"
+            for node in public
+            if not is_frozen_slotted_dataclass(node)
+        ]
     return found
 
 
@@ -214,58 +288,109 @@ def library_exception(path: str) -> bool:
         return False
 
 
+type ClassKey = tuple[PurePosixPath, str]
+
+
 class Ancestry:
-    """Answers, for each class the repo defines, whether it is an exception and a BaseError."""
+    """Answers, for each class the repo defines, whether it is an exception and a BaseError.
 
-    def __init__(self, classes: dict[str, ClassInfo]) -> None:
-        """Index the repo's classes by name; file names are unique, and so are class names."""
-        self._classes = classes
+    A class is known by its file and name. A base is followed through the classes its own file
+    defines and its `from x import Name` and `from x import Name as Alias` imports (relative
+    ones too), on through the re-exports of a package's `__init__.py`. Forms it cannot follow,
+    which are then not taken for a repo class: a base reached through an aliased module
+    (`import core.errors as errors`, then `errors.BaseError`), a dotted path
+    (`core.errors.BaseError`, or `base_error.BaseError` after importing the module), and a
+    name bound some other way (`Base = BaseError`). A dotted path into a library is still
+    imported and checked.
+    """
 
-    def is_exception(self, name: str, seen: frozenset[str] = frozenset()) -> bool:
-        """Whether the class reaches a built-in, library or repo exception through its bases."""
-        info = self._classes.get(name)
-        if info is None or name in seen:
-            return False
+    def __init__(self, files: list[Source]) -> None:
+        """Index the files by the module name they import as and their classes by key."""
+        self._by_module = {source.module_name(): source for source in files}
+        self.classes: dict[ClassKey, ClassInfo] = {
+            (source.rel, node.name): ClassInfo(source, tuple(node.bases))
+            for source in files
+            for node in source.tree.body
+            if isinstance(node, ast.ClassDef)
+        }
+
+    def resolve(
+        self, source: Source, name: str, seen: frozenset[ClassKey] = frozenset()
+    ) -> ClassKey | None:
+        """The repo class a name in this file stands for, if it stands for one."""
+        key = (source.rel, name)
+        if key in self.classes:
+            return key
+        if key in seen:
+            return None
+        for node in source.tree.body:
+            if not isinstance(node, ast.ImportFrom):
+                continue
+            for alias in node.names:
+                if (alias.asname or alias.name) != name:
+                    continue
+                target = self._by_module.get(import_module(source, node))
+                return None if target is None else self.resolve(target, alias.name, seen | {key})
+        return None
+
+    def parents(self, key: ClassKey) -> list[tuple[ast.expr, ClassKey | None]]:
+        """Each base of a class, with the repo class it resolves to, if any."""
+        info = self.classes[key]
+        found: list[tuple[ast.expr, ClassKey | None]] = []
         for base in info.bases:
-            parent = base_name(base)
-            library = imported_from(info.source, base)
-            if parent in self._classes:
-                if self.is_exception(parent, seen | {name}):
+            plain = base.value if isinstance(base, ast.Subscript) else base
+            name = plain.id if isinstance(plain, ast.Name) else None
+            found.append((base, None if name is None else self.resolve(info.source, name)))
+        return found
+
+    def is_exception(self, key: ClassKey, seen: frozenset[ClassKey] = frozenset()) -> bool:
+        """Whether the class reaches a built-in, library or repo exception through its bases."""
+        if key in seen:
+            return False
+        source = self.classes[key].source
+        for base, parent in self.parents(key):
+            if parent is not None:
+                if self.is_exception(parent, seen | {key}):
                     return True
-            elif parent in BUILTIN_EXCEPTIONS or (library and library_exception(library)):
+                continue
+            library = imported_from(source, base)
+            if base_name(base) in BUILTIN_EXCEPTIONS or (library and library_exception(library)):
                 return True
         return False
 
-    def is_base_error(self, name: str, seen: frozenset[str] = frozenset()) -> bool:
-        """Whether the class is BaseError or reaches it through classes the repo defines."""
-        info = self._classes.get(name)
-        if name == "BaseError" or info is None or name in seen:
-            return name == "BaseError"
-        return any(self.is_base_error(base_name(b), seen | {name}) for b in info.bases)
+    def is_base_error(self, key: ClassKey, seen: frozenset[ClassKey] = frozenset()) -> bool:
+        """Whether the class is core's BaseError or reaches it through classes the repo defines."""
+        if key == ROOT_ERROR:
+            return True
+        if key in seen:
+            return False
+        return any(
+            parent is not None and self.is_base_error(parent, seen | {key})
+            for _, parent in self.parents(key)
+        )
 
 
 def check_errors(root: Path) -> list[str]:
-    """Errors live in errors/ folders and inherit BaseError, and no file is named exception.py."""
+    """Errors live in errors/ folders and inherit core's BaseError; no file is an exception file.
+
+    Only `BaseError` in `core/errors/base_error.py` is the root: a class elsewhere that is
+    also called `BaseError` is just another error, and fails unless it derives from that one.
+    """
     found = [
-        f"{path.relative_to(root)} is named exception.py"
+        f"{path.relative_to(root)} is an exception file; errors go in errors/<name>_error.py"
         for folder in CHECKED
-        for path in sorted((root / folder).rglob("exception.py"))
+        for path in sorted((root / folder).rglob("*exception*.py"))
         if not skipped(path, root)
     ]
-    classes = {
-        node.name: ClassInfo(source, tuple(node.bases))
-        for source in sources(root)
-        for node in source.tree.body
-        if isinstance(node, ast.ClassDef)
-    }
-    ancestry = Ancestry(classes)
-    for name, info in sorted(classes.items()):
-        if not ancestry.is_exception(name):
+    ancestry = Ancestry(sources(root))
+    for key in sorted(ancestry.classes):
+        if not ancestry.is_exception(key):
             continue
-        if "errors" not in info.source.folders:
-            found.append(f"{info.source.rel}: {name} is an error outside an errors/ folder")
-        if not ancestry.is_base_error(name):
-            found.append(f"{info.source.rel}: {name} does not inherit BaseError")
+        rel, name = key
+        if "errors" not in rel.parts:
+            found.append(f"{rel}: {name} is an error outside an errors/ folder")
+        if not ancestry.is_base_error(key):
+            found.append(f"{rel}: {name} does not inherit BaseError")
     return found
 
 
@@ -317,6 +442,21 @@ def check_unique_names(root: Path) -> list[str]:
         f"{name} appears {count} times"
         for name, count in sorted(counts.items())
         if count > 1 and name not in SHARED_NAMES
+    ]
+
+
+def check_unique_class_names(root: Path) -> list[str]:
+    """No two public classes under core/, modules/ and apps/ share a name, so any opens by name."""
+    counts = Counter(
+        node.name
+        for source in sources(root)
+        for node in source.tree.body
+        if isinstance(node, ast.ClassDef) and not node.name.startswith("_")
+    )
+    return [
+        f"class {name} is defined {count} times"
+        for name, count in sorted(counts.items())
+        if count > 1
     ]
 
 
@@ -394,7 +534,10 @@ GOOD = {
     "modules/runs/runs_module.py": "from modules.retry import Backoff\n",
     "modules/runs/enums/run_state.py": "from enum import StrEnum\n",
     "modules/runs/machines/run_machine.py": "from core.statemachine import state_machine\n",
-    "modules/runs/dto/run_dto.py": "from typing import Protocol\n\nclass Run:\n    pass\n",
+    "modules/runs/dto/run_dto.py": (
+        "from dataclasses import dataclass\n\n"
+        "@dataclass(frozen=True, slots=True)\nclass Run:\n    pass\n"
+    ),
     "modules/runs/models/run_model.py": "from sqlalchemy import Column\n",
     "modules/runs/schemas/submit_body.py": "import pydantic\nfrom fastapi import Body\n",
     "modules/runs/tests/test_y.py": "import langgraph\n",
@@ -409,10 +552,13 @@ def test_the_checks_accept_a_tree_shaped_like_the_coming_modules(tmp_path: Path)
     """None of the checks fails on what the rules allow."""
     root = write_tree(tmp_path, GOOD)
     assert check_role_folders(root) == []
+    assert check_module_level_classes(root) == []
     assert check_one_public_class(root) == []
+    assert check_dtos(root) == []
     assert check_errors(root) == []
     assert check_imports(root) == []
     assert check_unique_names(root) == []
+    assert check_unique_class_names(root) == []
     assert check_thin_inits(root) == []
 
 
@@ -451,30 +597,171 @@ def test_one_public_class_per_file_in_dto_services_repositories_models_errors_an
 
 
 def test_errors_live_in_errors_folders_and_inherit_base_error(tmp_path: Path) -> None:
-    """An error outside errors/, one not on BaseError, and an exception.py file are reported."""
+    """An error outside errors/, one not on BaseError, and an exception file are reported."""
     assert check_errors(ROOT) == []
     root = write_tree(
         tmp_path,
         {
+            "core/errors/__init__.py": "from .base_error import BaseError\n",
             "core/errors/base_error.py": BASE_ERROR,
             "modules/runs/services/oops.py": (
                 "from core.errors import BaseError\n\nclass Oops(BaseError):\n    pass\n"
             ),
             "modules/runs/errors/plain_error.py": "class Plain(ValueError):\n    pass\n",
-            "modules/runs/errors/child_error.py": "class Child(Plain):\n    pass\n",
+            "modules/runs/errors/child_error.py": (
+                "from modules.runs.errors.plain_error import Plain as P\n\n"
+                "class Child(P):\n    pass\n"
+            ),
             "modules/runs/errors/http_error.py": (
                 "from json import JSONDecodeError\n\nclass Http(JSONDecodeError):\n    pass\n"
             ),
             "modules/runs/errors/loop_error.py": "class Loop(Loop):\n    pass\n",
+            "modules/runs/errors/cycle_error.py": (
+                "from modules.runs.errors.cycle_two_error import Cycle\n\n"
+                "class Spin(Cycle):\n    pass\n"
+            ),
+            "modules/runs/errors/cycle_two_error.py": (
+                "from modules.runs.errors.cycle_error import Cycle\n"
+            ),
             "modules/runs/errors/exception.py": "",
+            "modules/runs/errors/exceptions.py": "",
+            "modules/runs/services/run_exception_handler.py": "",
         },
     )
     assert check_errors(root) == [
-        "modules/runs/errors/exception.py is named exception.py",
+        "modules/runs/errors/exception.py is an exception file; "
+        "errors go in errors/<name>_error.py",
+        "modules/runs/errors/exceptions.py is an exception file; "
+        "errors go in errors/<name>_error.py",
+        "modules/runs/services/run_exception_handler.py is an exception file; "
+        "errors go in errors/<name>_error.py",
         "modules/runs/errors/child_error.py: Child does not inherit BaseError",
         "modules/runs/errors/http_error.py: Http does not inherit BaseError",
-        "modules/runs/services/oops.py: Oops is an error outside an errors/ folder",
         "modules/runs/errors/plain_error.py: Plain does not inherit BaseError",
+        "modules/runs/services/oops.py: Oops is an error outside an errors/ folder",
+    ]
+
+
+def test_only_core_base_error_is_the_root(tmp_path: Path) -> None:
+    """A module's own BaseError is not the root: it and its children are reported.
+
+    Fine shows the other side: reached through a relative import and a package re-export,
+    it is seen as a BaseError, so only its folder is reported.
+    """
+    root = write_tree(
+        tmp_path,
+        {
+            "core/errors/__init__.py": "from core.errors.base_error import BaseError\n",
+            "core/errors/base_error.py": BASE_ERROR,
+            "modules/runs/errors/base_error.py": BASE_ERROR,
+            "modules/runs/errors/run_lost_error.py": (
+                "from modules.runs.errors.base_error import BaseError\n\n"
+                "class RunLost(BaseError):\n    pass\n"
+            ),
+            "modules/retry/errors/__init__.py": "from .base_error import RetryError\n",
+            "modules/retry/errors/base_error.py": (
+                "from core.errors import BaseError\n\nclass RetryError(BaseError):\n    pass\n"
+            ),
+            "modules/retry/services/fine.py": (
+                "from ..errors import RetryError\n\nclass Fine(RetryError):\n    pass\n"
+            ),
+        },
+    )
+    assert check_errors(root) == [
+        "modules/retry/services/fine.py: Fine is an error outside an errors/ folder",
+        "modules/runs/errors/base_error.py: BaseError does not inherit BaseError",
+        "modules/runs/errors/run_lost_error.py: RunLost does not inherit BaseError",
+    ]
+    assert check_unique_class_names(root) == ["class BaseError is defined 2 times"]
+
+
+def test_the_resolver_follows_imports_and_not_bare_names(tmp_path: Path) -> None:
+    """Two classes called Base are told apart by the file they come from."""
+    root = write_tree(
+        tmp_path,
+        {
+            "core/errors/__init__.py": "from core.errors.base_error import BaseError\n",
+            "core/errors/base_error.py": BASE_ERROR,
+            "modules/runs/errors/good_error.py": (
+                "from core.errors import BaseError as Base\n\nclass Good(Base):\n    pass\n"
+            ),
+            "modules/runs/errors/bad_error.py": (
+                "class Base(Exception):\n    pass\n\nclass Bad(Base):\n    pass\n"
+            ),
+        },
+    )
+    assert check_errors(root) == [
+        "modules/runs/errors/bad_error.py: Bad does not inherit BaseError",
+        "modules/runs/errors/bad_error.py: Base does not inherit BaseError",
+    ]
+
+
+def test_every_class_sits_at_module_level(tmp_path: Path) -> None:
+    """A class inside a class, a function or an if block is reported; tests are not checked."""
+    assert check_module_level_classes(ROOT) == []
+    root = write_tree(
+        tmp_path,
+        {
+            "modules/runs/services/s.py": (
+                "class Outer:\n    class Inner:\n        pass\n\n"
+                "def make():\n    class Made(Exception):\n        pass\n\n"
+                "if True:\n    class Hidden:\n        pass\n"
+            ),
+            "modules/runs/tests/test_s.py": "def f():\n    class Local:\n        pass\n",
+        },
+    )
+    assert check_module_level_classes(root) == [
+        "modules/runs/services/s.py:2: Inner is not at module level",
+        "modules/runs/services/s.py:6: Made is not at module level",
+        "modules/runs/services/s.py:10: Hidden is not at module level",
+    ]
+
+
+def test_class_names_are_unique(tmp_path: Path) -> None:
+    """Two public classes with one name are reported; private helpers and tests are not."""
+    assert check_unique_class_names(ROOT) == []
+    root = write_tree(
+        tmp_path,
+        {
+            "core/a/codec.py": "class Codec:\n    pass\n\nclass _Helper:\n    pass\n",
+            "modules/runs/services/run_codec.py": "class Codec:\n    pass\n",
+            "modules/retry/services/other.py": "class _Helper:\n    pass\n",
+            "modules/runs/tests/test_x.py": "class Codec:\n    pass\n",
+        },
+    )
+    assert check_unique_class_names(root) == ["class Codec is defined 2 times"]
+
+
+def test_a_dto_is_a_frozen_slotted_dataclass(tmp_path: Path) -> None:
+    """A plain class, a dataclass missing frozen or slots, or a dto/ file with no class fails."""
+    assert check_dtos(ROOT) == []
+    root = write_tree(
+        tmp_path,
+        {
+            "modules/runs/dto/__init__.py": "",
+            "modules/runs/dto/good_dto.py": (
+                "import dataclasses\n\n"
+                "@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)\n"
+                "class Good:\n    pass\n\nclass _Private:\n    pass\n"
+            ),
+            "modules/runs/dto/plain_dto.py": "class Plain:\n    pass\n",
+            "modules/runs/dto/loose_dto.py": (
+                "from dataclasses import dataclass\n\n"
+                "@dataclass(frozen=True, slots=False)\nclass Loose:\n    pass\n\n"
+                "@dataclass\nclass Bare:\n    pass\n"
+            ),
+            "modules/runs/dto/alias_dto.py": "type Either = int | str\n",
+            "modules/runs/dto/run_update_dto.py": (
+                "from typing import TypedDict\n\nclass RunUpdate(TypedDict):\n    pass\n"
+            ),
+            "modules/runs/dto/segment_outcome_dto.py": "type Outcome = int | str\n",
+        },
+    )
+    assert check_dtos(root) == [
+        "modules/runs/dto/alias_dto.py holds no DTO",
+        "modules/runs/dto/loose_dto.py: Loose is not a frozen, slotted dataclass",
+        "modules/runs/dto/loose_dto.py: Bare is not a frozen, slotted dataclass",
+        "modules/runs/dto/plain_dto.py: Plain is not a frozen, slotted dataclass",
     ]
 
 
@@ -540,8 +827,11 @@ def test_modules_import_only_modules_below_them(tmp_path: Path) -> None:
     ]
 
 
-def test_nothing_but_apps_segment_imports_managers(tmp_path: Path) -> None:
-    """A static import of managers anywhere under core/, modules/ or apps/ is reported."""
+def test_no_static_import_of_managers(tmp_path: Path) -> None:
+    """A static import of managers anywhere under core/, modules/ or apps/ is reported.
+
+    apps/segment and apps/setup still reach a manager, by `importlib` at run time.
+    """
     root = write_tree(
         tmp_path,
         {
