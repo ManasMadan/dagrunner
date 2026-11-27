@@ -16,7 +16,7 @@ from core.broker.rabbit_producer import RabbitProducer
 from core.clock import Clock, SystemClock
 from core.config.settings import Settings
 from core.database.engine import create_engine_for
-from modules.dispatch import PoolRouter
+from modules.dispatch import PoolRouter, RepublishDispatched
 from modules.dispatch.dispatch_module import build_admit_runs, build_dispatch_runs
 from modules.dispatch.services.admit_runs_service import AdmitRuns
 from modules.dispatch.services.dispatch_runs_service import DispatchRuns
@@ -28,11 +28,15 @@ from modules.runs import (
     DecideApproval,
     HeartbeatRun,
     ReplayRun,
+    RetryDueRuns,
     RunCreator,
     SubmitRun,
     Transitioner,
 )
 from modules.runs.runs_module import build_transitioner
+from modules.schedules import FireSchedules
+from modules.workers import ReapDeadWorkers
+from modules.workflows import load_pools
 
 
 @dataclass(frozen=True)
@@ -55,6 +59,10 @@ class Platform:
     decide: DecideApproval
     cancel: CancelRun
     replay: ReplayRun
+    fire_schedules: FireSchedules
+    retry_due: RetryDueRuns
+    reap: ReapDeadWorkers
+    republish: RepublishDispatched
 
     def close(self) -> None:
         """Close the broker connection and the database pool."""
@@ -66,7 +74,8 @@ def build_platform(settings: Settings, clock: Clock | None = None) -> Platform:
     """Wire every operation on the settings' database and broker.
 
     The clock is the system's unless a test passes its own, so tests and processes are wired
-    by the same code. A module below calls one above (`admit`, `dispatch`) through the
+    by the same code. The pools republishing watches are read from `pools.yaml` in the
+    settings' workflows folder. A module below calls one above (`admit`, `dispatch`) through the
     callable it is handed here.
     """
     now = SystemClock() if clock is None else clock
@@ -78,6 +87,16 @@ def build_platform(settings: Settings, clock: Clock | None = None) -> Platform:
     transitioner = build_transitioner(now)
     dispatch = build_dispatch_runs(uow_factory, transitioner, producer, PoolRouter(), now)
     admit = build_admit_runs(uow_factory, transitioner, dispatch.execute)
+    complete = CompleteSegment(
+        uow_factory,
+        transitioner,
+        retry_policy,
+        now,
+        settings.result_max_bytes,
+        dispatch.execute,
+        admit.execute,
+    )
+    pools = list(load_pools(settings.workflows_dir / "pools.yaml"))
     return Platform(
         settings=settings,
         clock=now,
@@ -91,16 +110,14 @@ def build_platform(settings: Settings, clock: Clock | None = None) -> Platform:
         dispatch=dispatch,
         claim=ClaimRun(uow_factory, transitioner, now),
         heartbeat=HeartbeatRun(uow_factory, now),
-        complete=CompleteSegment(
-            uow_factory,
-            transitioner,
-            retry_policy,
-            now,
-            settings.result_max_bytes,
-            dispatch.execute,
-            admit.execute,
-        ),
+        complete=complete,
         decide=DecideApproval(uow_factory, transitioner, now, dispatch.execute),
         cancel=CancelRun(uow_factory, transitioner, now, admit.execute),
         replay=ReplayRun(uow_factory, transitioner, dispatch.execute),
+        fire_schedules=FireSchedules(uow_factory, RunCreator(now), now, admit.execute),
+        retry_due=RetryDueRuns(uow_factory, transitioner, now, dispatch.execute),
+        reap=ReapDeadWorkers(uow_factory, now, settings.heartbeat_timeout_s, complete),
+        republish=RepublishDispatched(
+            uow_factory, now, producer, PoolRouter(), pools, settings.republish_after_s
+        ),
     )

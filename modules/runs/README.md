@@ -78,6 +78,11 @@ It holds the run's values, the run machine, the transitioner and the operations 
   `InvalidTransition`, an unknown run `RunNotFound`. After the commit an approve and a replay call
   `dispatch()` and a cancel calls `admit(workflow_name)`; a failure there is logged and passed
   over, as in `CompleteSegment`.
+- `services/`, the due retries. `RetryDueRuns` fires `retry_due` on each `retry_wait` run whose
+  `retry_at` has passed, clearing it, and then calls `dispatch()` if any moved; a failed dispatch
+  is logged and passed over, as above. `DueRetriesJob` calls it every second from the
+  scheduler; it matches the `Job` protocol of `modules/schedules` by shape, without importing
+  it.
 - `models/`: the `runs`, `run_steps`, `approvals` and `state_history` tables (`RunModel`,
   `RunStepModel`, `ApprovalModel`, `StateHistoryModel`).
 - `repositories/`: `PostgresRunRepository`, `PostgresRunStepRepository`,

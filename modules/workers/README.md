@@ -66,6 +66,15 @@ child ends without a report and the parent records that it left none. At the end
 one step fail with `multiple_approvals`, one is `Paused`, nodes left to run are `Stopped`, and
 otherwise the final state, which must be JSON (`result_not_json` if not), is `Finished`.
 
+`ReapDeadWorkers` (`services/reap_dead_workers_service.py`) is the dead-worker check. It reads
+the `running` and `cancelling` runs whose heartbeat is older than the timeout in a short
+transaction of its own, then completes each through `CompleteSegment`: a `running` run fails
+with the retryable `WorkerLost` (`worker_lost`), charged to the nodes it was running, and a
+`cancelling` one is confirmed cancelled. Going through `CompleteSegment` means a dead worker is
+handled by the same code and the same segment guard as any other outcome, so a worker that was
+only slow and reports later changes nothing. `DeadWorkerJob` runs it every 5 s in the
+scheduler.
+
 `write_report` and `read_report` (`services/segment_report_file.py`) carry the report as JSON,
 written through a rename so the parent never reads half of one. `watch_parent`
 (`services/parent_watch.py`) ends the child with exit code 71 once its parent, whose PID the
@@ -81,7 +90,8 @@ while the child is still importing is noticed too. A fault point ends the child 
 | `SupervisionState`, `SupervisionEvent`, `StopReason` | enums, in `enums/` |
 | `SUPERVISION_MACHINE` | the machine, in `machines/` |
 | `plan_stops`, `decide_input`, `decide_outcome` | rules, in `services/` |
-| `WorkersError`, `PausedWithoutDecision`, `MalformedReport`, `ResultNotJson`, `NoResult`, `OutOfMemory`, `ChildKilled`, `NodeTimedOut` | errors, in `errors/` |
+| `ReapDeadWorkers`, `DeadWorkerJob` | the dead-worker check and its scheduler job, in `services/` |
+| `WorkersError`, `PausedWithoutDecision`, `MalformedReport`, `ResultNotJson`, `NoResult`, `OutOfMemory`, `ChildKilled`, `NodeTimedOut`, `WorkerLost` | errors, in `errors/` |
 
 These are importable from `modules.workers`, which loads no LangGraph. The runner, the report
 file, the parent watch, the worker loop, the launcher and `read_oom_kills` are imported by

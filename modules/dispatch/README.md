@@ -50,8 +50,20 @@ logged again on every pass until someone fixes it.
 `pg_advisory_xact_lock(hashtextextended(key, 0))` per key, in sorted order, and Postgres lets
 go at commit or rollback. `DispatchUnitOfWork` is `RunsUnitOfWork` plus `locks`; it extends the
 runs module's protocol because admitting and dispatching hand their unit of work to the
-transitioner. `DispatchError` is the base of the module's errors. `RepublishDispatched` joins
-this module in a later change.
+transitioner. `DispatchError` is the base of the module's errors.
+
+`RepublishDispatched` (`services/republish_dispatched_service.py`) covers a publish that failed
+after its dispatch was committed. For each pool whose queue is empty, it publishes again every
+run that has been `dispatched` for longer than `republish_after_s`. A duplicate is harmless,
+since the claim is guarded. It reads the runs in a short transaction and publishes after it, so
+no row stays locked over a publish. A pool whose depth cannot be read, or a publish that fails,
+is logged and passed over, and the next round tries again. Republishing leaves `dispatched_at`
+as it was, so a message a worker holds unacknowledged gets a copy every round; the claim drops
+the extras. Two scheduler jobs live here: `RepublishJob` (every 15 s)
+and `BackupAdmitDispatchJob` (every second), which admits every workflow's queued runs and then
+dispatches the ready ones, so a wake-up lost between a commit and the call after it is made
+good. They take the operations as plain calls and match the `Job` protocol of
+`modules/schedules` by shape.
 
 | Name | What it is |
 | --- | --- |
@@ -59,6 +71,7 @@ this module in a later change.
 | `LimitRule`, `Router`, `LockRepository`, `DispatchUnitOfWork`, `DispatchUnitOfWorkFactory` | protocols, in `protocols/` |
 | `WorkflowLimit`, `WorkflowTenantLimit`, `NodeLimit`, `NodeTenantLimit` | the limit rules, in `services/` |
 | `LimitGate`, `AdmitRuns`, `DispatchRuns`, `PoolRouter` | in `services/` |
+| `RepublishDispatched`, `RepublishJob`, `BackupAdmitDispatchJob` | the republish operation and the two scheduler jobs, in `services/` |
 | `DispatchError` | the base error, in `errors/` |
 
 All are importable from `modules.dispatch`, which loads no heavy library, and the operations

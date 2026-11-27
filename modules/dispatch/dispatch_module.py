@@ -5,6 +5,8 @@ the node-level ones checked when it is dispatched. A new kind of limit is a new 
 one entry in a list. The workflow limit comes before the tenant one, so a run blocked by both
 is reported as blocked for everyone and ends the admit pass. `PoolRouter` takes nothing, so the
 apps build it where they use it.
+`RepublishDispatched` and the two scheduler jobs take only what the platform and the
+scheduler app hold, so those build them from their constructors.
 """
 
 from collections.abc import Callable
