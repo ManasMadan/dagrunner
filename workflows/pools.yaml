@@ -1,0 +1,3 @@
+pools:
+  1c0.5m: {cpu: "1", memory: 512Mi}
+  2c2m:   {cpu: "2", memory: 2Gi}

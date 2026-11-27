@@ -4,9 +4,17 @@ This module is where the platform meets LangGraph. It will hold the functions a 
 (`request_approval`, `report_progress`, `run_context`), the checkpointer setup and the local
 runner.
 
-For now it holds only the contract tests in `tests/`. The platform relies on a few LangGraph
-behaviours that are not its headline features: stopping before or after a node named at run
-time, reading a pause back from the checkpoint, resuming in another process after a kill
+`shape_of(graph)` (`services/shape_of.py`) is where a workflow builder's result is
+recognised. It takes an uncompiled `StateGraph`, compiles it without a checkpointer, and reads
+the nodes and edges LangGraph draws into a `GraphShape` from `modules.workflows`. Anything else,
+or a graph that does not compile, raises `NotAGraph` (also from `modules.workflows`), as does a
+graph with a conditional edge from the start node. It narrows with a `TypeIs` over the small
+protocols in `protocols/`, so LangGraph's loosely typed compile signature never leaks into the
+rest of the code. Like everything here that imports LangGraph, it is imported by its file path,
+not from `modules.graph`.
+
+The contract tests in `tests/` pin the few LangGraph behaviours the platform relies on that are
+not its headline features: stopping before or after a node named at run time, reading a pause back from the checkpoint, resuming in another process after a kill
 without re-running finished nodes or tasks, the start and finish events of
 `stream_mode="tasks"`, and the node name inside `checkpoint_ns`. I pin each of them against a
 real Postgres, so an upgrade that changes one fails a test instead of a run.

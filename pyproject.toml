@@ -5,6 +5,7 @@ description = "Runs agentic workflows, written as LangGraph graphs, durably on w
 requires-python = ">=3.14"
 dependencies = [
     "fastapi>=0.165",
+    "croniter>=7.0",
     "httpx>=0.29",
     "langchain>=1.5",
     "langchain-anthropic>=1.7.13",
@@ -16,6 +17,7 @@ dependencies = [
     "pydantic>=2.13",
     "pydantic-settings>=2.16",
     "sqlalchemy>=2.1",
+    "pyyaml>=6",
     "structlog>=26.1",
     "uvicorn>=0.54",
 ]
@@ -33,6 +35,8 @@ dev = [
     "ruff>=0.17",
     "shellcheck-py>=0.11.0.1",
     "testcontainers>=4.15",
+    "types-croniter>=6.2.4.20261122",
+    "types-pyyaml>=6.0.12.20261122",
 ]
 
 [tool.ruff]
