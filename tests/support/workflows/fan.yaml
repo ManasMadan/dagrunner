@@ -1,0 +1,8 @@
+name: fan
+version: 1
+description: Run a, then x and y in one step on two pools, which a run refuses.
+defaults:
+  runs_on: 1c0.5m
+nodes:
+  y:
+    runs_on: 2c2m

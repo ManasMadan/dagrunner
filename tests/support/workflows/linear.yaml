@@ -1,0 +1,5 @@
+name: linear
+version: 1
+description: Run a, b and c on one pool.
+defaults:
+  runs_on: 1c0.5m

@@ -53,6 +53,23 @@ Public names, all importable from `modules.workflows`:
   `step_spans_pools` or `limited_node_not_alone`. `content_hash` is the SHA-256 of the
   resolved snapshot as canonical JSON, so any change to what a run would see changes it.
 
+- `RegisterWorkflows(uow_factory, pools, defaults, clock, get_builder, shape_of)` with
+  `execute(files)`, built on the process's registry by `workflows_module.build_register_workflows`.
+  For each file it finds the graph (`no_graph` when none is registered for that name and
+  version), builds the snapshot from the graph's shape and stores it. A stored snapshot with
+  the same content hash is a no-op; a different one is `changed_without_version_bump`, and
+  since the content hash covers the graph hash, a changed graph counts too. Then it makes the
+  latest version's schedules the live ones for each workflow it touched: entries the latest
+  version dropped are removed, and an entry keeps its `next_fire_at` while its cron text is
+  unchanged, so a due tick survives a deploy. All files go in one transaction, so a setup with
+  one bad file stores nothing. Setup runs as a single process; two setups at once would race on
+  a new snapshot and the loser would fail with an `IntegrityError`. `shape_of` comes in as an
+  argument because it lives in `modules/graph`, above this module. Each file is logged as
+  `workflow_registered` with `changed` saying whether it stored a new snapshot.
+- `next_fire_after(cron, now)`, the first tick of a cron strictly after `now`.
+- `UnknownWorkflow` and `UnknownVersion`, which `SubmitRun` raises for a name or version that
+  was never registered.
+
 The errors sit in `errors/`, each on `WorkflowsError(BaseError)`. `StepRuleViolation` and
 `RegistrationError` carry a `code` and a `detail`, and their message is `<code>: <detail>`.
 `EmptyStep` is permanent. `WorkflowVersionNotAvailable` is not permanent: a worker on an older image may lack a version

@@ -1,0 +1,18 @@
+name: versioned
+version: 1
+description: Version 1 runs a, then b. Version 2 is in next/, loaded only when asked.
+defaults:
+  runs_on: 1c0.5m
+schedules:
+  - name: nightly
+    cron: "0 2 * * *"
+    tenant_id: a
+    input: {ran: []}
+  - name: hourly
+    cron: "0 * * * *"
+    tenant_id: a
+    input: {ran: []}
+  - name: weekly
+    cron: "0 3 * * 1"
+    tenant_id: b
+    input: {ran: []}

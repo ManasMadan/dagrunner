@@ -1,0 +1,5 @@
+name: slow
+version: 1
+description: Run a, then wait for as long as the input says, then c.
+defaults:
+  runs_on: 1c0.5m

@@ -1,0 +1,8 @@
+name: two_pools
+version: 1
+description: Split on the small pool, the heavy node on the large one, publish on the small one.
+defaults:
+  runs_on: 1c0.5m
+nodes:
+  heavy:
+    runs_on: 2c2m

@@ -18,6 +18,8 @@ from modules.workflows.errors import (
     RegistrationError,
     StepRuleCode,
     StepRuleViolation,
+    UnknownVersion,
+    UnknownWorkflow,
     WorkflowAlreadyRegistered,
     WorkflowsError,
     WorkflowVersionNotAvailable,
@@ -32,10 +34,12 @@ from modules.workflows.schemas.workflow_file import WorkflowFile
 from modules.workflows.services.build_snapshot import build_snapshot
 from modules.workflows.services.load_pools import load_pools
 from modules.workflows.services.load_workflow_file import load_workflow_file
+from modules.workflows.services.next_fire_after import next_fire_after
 from modules.workflows.services.parse_cpu import parse_cpu
 from modules.workflows.services.parse_duration import parse_duration
 from modules.workflows.services.parse_memory import parse_memory
 from modules.workflows.services.pool_for_step import pool_for_step
+from modules.workflows.services.register_workflows_service import RegisterWorkflows
 from modules.workflows.services.workflow_registry import (
     Builder,
     discover_workflows,
@@ -53,6 +57,7 @@ __all__ = [
     "NodeSettings",
     "NotAGraph",
     "Pool",
+    "RegisterWorkflows",
     "RegistrationCode",
     "RegistrationError",
     "Resources",
@@ -62,6 +67,8 @@ __all__ = [
     "ScheduleRepository",
     "StepRuleCode",
     "StepRuleViolation",
+    "UnknownVersion",
+    "UnknownWorkflow",
     "WorkflowAlreadyRegistered",
     "WorkflowFile",
     "WorkflowRepository",
@@ -75,6 +82,7 @@ __all__ = [
     "get_builder",
     "load_pools",
     "load_workflow_file",
+    "next_fire_after",
     "parse_cpu",
     "parse_duration",
     "parse_memory",

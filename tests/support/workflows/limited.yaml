@@ -1,0 +1,11 @@
+name: limited
+version: 1
+description: Run a, then slot, which one run at a time may hold, then c.
+concurrency:
+  max_runs: 2
+defaults:
+  runs_on: 1c0.5m
+nodes:
+  slot:
+    concurrency:
+      max: 1

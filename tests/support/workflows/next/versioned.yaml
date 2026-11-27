@@ -1,0 +1,14 @@
+name: versioned
+version: 2
+description: Version 2 adds c after b.
+defaults:
+  runs_on: 1c0.5m
+schedules:
+  - name: nightly
+    cron: "0 2 * * *"
+    tenant_id: a
+    input: {ran: [], v: 2}
+  - name: hourly
+    cron: "30 * * * *"
+    tenant_id: a
+    input: {ran: []}

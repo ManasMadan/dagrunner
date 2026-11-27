@@ -4,7 +4,7 @@ Runs, their steps, their approvals and their state history. All four live here b
 typed by the run's states and events: an approval and a history row are each the record of a
 run event (spec section 9), and the run detail lists both.
 
-For now it holds the run's values and the run machine:
+It holds the run's values, the run machine, the transitioner and the operations on runs:
 
 - `enums/`: `RunState` and `RunEvent`, named exactly as in section 9, with the sets the limits
   and operations count by beside `RunState` (`FINISHED_STATES`, `IN_PROGRESS_STATES`,
@@ -22,18 +22,33 @@ For now it holds the run's values and the run machine:
 - `machines/run_machine.py`: `RUN_MACHINE`, the run's whole lifecycle, eleven states and
   sixteen events. It is the only place that says where an event leads; nothing assigns a
   state.
-- `errors/`: `RunsError`, the base of every error an operation on runs raises, so a caller
-  can catch them as one; `DuplicateIdempotencyKey` and `DuplicateScheduleTick`, which the run
-  repository raises.
+- `errors/`: `RunsError`, the base of every error an operation on runs raises, so a caller can catch
+  them as one; `DuplicateIdempotencyKey` and `DuplicateScheduleTick`, which the run repository
+  raises; `IdempotencyConflict` (a key used again for a different request) and `RunNotFound`.
+- `services/`: the `Transitioner`, the only caller of the repository's guarded `transition`.
+  `fire(uow, run, event, update, detail=..., segment=...)` asks the run machine where the event
+  leads (raising `InvalidTransition` if it may not fire), writes the change as one guarded update
+  and, only when a row changed, tells each `StateChangeListener` inside the same transaction. It
+  returns None when another writer moved the run first or the segment is stale. `HistoryListener`
+  writes the `state_history` row, so history and state commit or roll back together;
+  `runs_module.build_transitioner` always puts it first. `RunCreator.create(uow, new)` is the one
+  place a run row is made, inside the caller's transaction, and tells each `RunCreatedListener`;
+  given `new_traceparent`, it gives a run that arrives without a trace a new one. `SubmitRun`
+  resolves the version (the named one, else the latest; `UnknownWorkflow` or `UnknownVersion`
+  otherwise), returns the first run for a repeated idempotency key with the same request and raises
+  `IdempotencyConflict` for a different one, creates the run, commits, and then calls
+  `admit(workflow_name)`. The request hash is the SHA-256 of the workflow, the version as sent and
+  the input, as canonical JSON. Two first submits with one key race to the unique index; the loser
+  goes again, finds the winner's run and is answered as a repeat.
 - `models/`: the `runs`, `run_steps`, `approvals` and `state_history` tables (`RunModel`,
   `RunStepModel`, `ApprovalModel`, `StateHistoryModel`).
 - `repositories/`: `PostgresRunRepository`, `PostgresRunStepRepository`,
   `PostgresApprovalRepository` and `PostgresHistoryRepository`, each behind its protocol in
   `protocols/`, and `run_codecs.py` for the JSON columns. They return the DTOs above, never a
   model.
-- `protocols/`: the four repository protocols and `RunsUnitOfWork` (`runs`, `steps`,
-  `approvals`, `history`, `workflows`) with `RunsUnitOfWorkFactory`; `RunFilter` in `dto/` says
-  which runs a listing returns.
+- `protocols/`: `StateChangeListener` and `RunCreatedListener`, the four repository protocols and
+  `RunsUnitOfWork` (`runs`, `steps`, `approvals`, `history`, `workflows`) with
+  `RunsUnitOfWorkFactory`; `RunFilter` in `dto/` says which runs a listing returns.
 
 What the run repository promises:
 
@@ -69,9 +84,11 @@ The values, the errors, `RunFilter` and the protocols are importable from `modul
 loads no heavy library. Models and repositories are
 imported by their file path.
 
-Extending it: a new command on a run is a new `RunEvent` member, a new row in
-`run_machine.py` and a new operation in `services/` that fires it; then `make state-docs`. A
-new column is a new field on `Run`, a column on `RunModel`, a new migration and, if an event
-may set it, a new key on `RunUpdate` (a JSON column also gets an adapter in `run_codecs.py`). A
-new query is a method on the protocol and on its Postgres class. A new
-kind of segment ending is a new DTO added to one of the two unions.
+Extending it: something that must happen with every state change (a metric, an audit) is a new
+`StateChangeListener` passed to `build_transitioner`, and the same for created runs with a
+`RunCreatedListener` passed to `RunCreator`; nothing in the transitioner changes. A new command on a
+run is a new `RunEvent` member, a new row in `run_machine.py` and a new operation in `services/`
+that fires it; then `make state-docs`. A new column is a new field on `Run`, a column on `RunModel`,
+a new migration and, if an event may set it, a new key on `RunUpdate` (a JSON column also gets an
+adapter in `run_codecs.py`). A new query is a method on the protocol and on its Postgres class. A
+new kind of segment ending is a new DTO added to one of the two unions.

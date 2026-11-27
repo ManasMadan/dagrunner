@@ -1,4 +1,5 @@
-"""Small sample graphs that tests across the platform share. Their settings files come later.
+"""Small sample graphs that tests across the platform share. Their settings files are in
+`tests/support/workflows`, and `tests/support/registration.py` registers them.
 
 Every node appends its own name to `ran`, so a test reads which nodes ran, in order, from the
 final state. Inputs start as `{"ran": []}` plus whatever a graph's knobs need.
