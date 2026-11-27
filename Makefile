@@ -60,4 +60,7 @@ openapi:
 test-fuzz:
 	uv run pytest -m fuzz
 
-.PHONY: setup doctor up down logs ps format lint check-types test test-integration coverage state-docs openapi test-fuzz
+test-e2e:
+	uv run pytest -m e2e
+
+.PHONY: setup doctor up down logs ps format lint check-types test test-integration coverage state-docs openapi test-fuzz test-e2e

@@ -23,9 +23,9 @@ One Makefile is the entry point. Run everything from the repo root.
 | `make openapi`, `make state-docs` | Regenerate `openapi.json` and `docs/state-machines.md` |
 | `make demo-N`, `make demo-all` | The scenario scripts |
 
-`openapi`, `test-fuzz`, `test-e2e` and the demos arrive with the code they run (plan
-tasks 22, 25 and 26); each gets its line in `.claude/settings.json` then.
-Long commands (`test-integration`, `coverage`, `up`) go in the background.
+The demos arrive with the scripts they run (plan task 26) and get their line in
+`.claude/settings.json` then.
+Long commands (`test-integration`, `test-e2e`, `coverage`, `up`) go in the background.
 
 ## Layout
 

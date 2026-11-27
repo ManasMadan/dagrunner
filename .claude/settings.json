@@ -16,6 +16,7 @@
       "Bash(make state-docs)",
       "Bash(make openapi)",
       "Bash(make test-fuzz)",
+      "Bash(make test-e2e)",
       "Bash(make format lint check-types test)",
       "Bash(uv run ruff *)",
       "Bash(uv run basedpyright*)",
