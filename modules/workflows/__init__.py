@@ -26,6 +26,7 @@ from modules.workflows.errors import (
 )
 from modules.workflows.protocols import (
     ScheduleRepository,
+    WorkflowCatalog,
     WorkflowRepository,
     WorkflowsUnitOfWork,
     WorkflowsUnitOfWorkFactory,
@@ -70,6 +71,7 @@ __all__ = [
     "UnknownVersion",
     "UnknownWorkflow",
     "WorkflowAlreadyRegistered",
+    "WorkflowCatalog",
     "WorkflowFile",
     "WorkflowRepository",
     "WorkflowSnapshot",

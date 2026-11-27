@@ -17,11 +17,13 @@ from modules.runs.dto.run_dto import Run
 from modules.runs.dto.run_filter_dto import RunFilter
 from modules.runs.dto.run_step_dto import RunStep
 from modules.runs.dto.run_update_dto import RunUpdate
+from modules.runs.dto.run_with_records_dto import RunWithRecords
 from modules.runs.dto.segment_outcome_dto import SegmentOutcome, SegmentReport
 from modules.runs.dto.state_change_dto import StateChange
 from modules.runs.dto.stopped_dto import Stopped
 from modules.runs.dto.submit_request_dto import SubmitRequest
 from modules.runs.dto.submit_result_dto import SubmitResult
+from modules.runs.enums.run_action import RunAction
 from modules.runs.enums.run_event import RunEvent
 from modules.runs.enums.run_state import (
     FINISHED_STATES,
@@ -47,6 +49,7 @@ from modules.runs.protocols import (
     ApprovalRepository,
     HistoryRepository,
     RunCreatedListener,
+    RunReader,
     RunRepository,
     RunStepRepository,
     RunsUnitOfWork,
@@ -54,6 +57,7 @@ from modules.runs.protocols import (
     StateChangeListener,
 )
 from modules.runs.repositories.run_codecs import dump_error, load_error
+from modules.runs.services.available_actions import available_actions
 from modules.runs.services.cancel_run_service import CancelRun
 from modules.runs.services.claim_run_service import ClaimRun
 from modules.runs.services.complete_segment_service import CompleteSegment
@@ -65,6 +69,7 @@ from modules.runs.services.history_listener import HistoryListener
 from modules.runs.services.replay_run_service import ReplayRun
 from modules.runs.services.retry_due_runs_service import RetryDueRuns
 from modules.runs.services.run_creator import RunCreator
+from modules.runs.services.run_queries import RunQueries
 from modules.runs.services.submit_run_service import SubmitRun
 from modules.runs.services.transitioner import Transitioner
 
@@ -101,17 +106,21 @@ __all__ = [
     "ResultTooLarge",
     "RetryDueRuns",
     "Run",
+    "RunAction",
     "RunCreatedListener",
     "RunCreator",
     "RunEvent",
     "RunFilter",
     "RunMovedUnderLock",
     "RunNotFound",
+    "RunQueries",
+    "RunReader",
     "RunRepository",
     "RunState",
     "RunStep",
     "RunStepRepository",
     "RunUpdate",
+    "RunWithRecords",
     "RunsError",
     "RunsUnitOfWork",
     "RunsUnitOfWorkFactory",
@@ -126,6 +135,7 @@ __all__ = [
     "SubmitRun",
     "Transitioner",
     "Trigger",
+    "available_actions",
     "dump_error",
     "event_for",
     "load_error",

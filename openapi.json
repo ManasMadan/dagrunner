@@ -1,0 +1,3303 @@
+{
+  "components": {
+    "schemas": {
+      "ApprovalBody": {
+        "additionalProperties": false,
+        "description": "A human's decision on a paused run.",
+        "examples": [
+          {
+            "comment": "looks right",
+            "decided_by": "ana",
+            "decision": "approve"
+          }
+        ],
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "pattern": "^[^\\x00]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "decided_by": {
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Decided By",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "title": "Decision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "decided_by"
+        ],
+        "title": "ApprovalBody",
+        "type": "object"
+      },
+      "ApprovalRequestView": {
+        "description": "The node that asked, what it asked with, and when.",
+        "properties": {
+          "node": {
+            "title": "Node",
+            "type": "string"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/JsonObject"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "payload",
+          "requested_at"
+        ],
+        "title": "ApprovalRequestView",
+        "type": "object"
+      },
+      "ApprovalView": {
+        "description": "A gate that was decided: the request, the decision, who made it and when.",
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "decided_at": {
+            "format": "date-time",
+            "title": "Decided At",
+            "type": "string"
+          },
+          "decided_by": {
+            "title": "Decided By",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "node": {
+            "title": "Node",
+            "type": "string"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/JsonObject"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "payload",
+          "decision",
+          "decided_by",
+          "comment",
+          "requested_at",
+          "decided_at"
+        ],
+        "title": "ApprovalView",
+        "type": "object"
+      },
+      "DeadLetter": {
+        "description": "A failed run: the node that failed, the attempt it failed on and its last error.\n\n`node` and `attempt` are None when the failure was charged to no node, for example a child\nprocess that died before its first node began.",
+        "properties": {
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "workflow": {
+            "title": "Workflow",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "workflow",
+          "version",
+          "tenant_id",
+          "node",
+          "attempt",
+          "error",
+          "finished_at"
+        ],
+        "title": "DeadLetter",
+        "type": "object"
+      },
+      "DeadLetterPage": {
+        "description": "One page of failed runs, newest first. `next_cursor` fetches the next; None ends it.",
+        "examples": [
+          {
+            "items": [
+              {
+                "attempt": 3,
+                "error": {
+                  "message": "503 Service Unavailable",
+                  "node": "send",
+                  "permanent": false,
+                  "type": "HTTPStatusError"
+                },
+                "finished_at": "2026-11-27T09:01:00Z",
+                "node": "send",
+                "run_id": "019a6b2e-7c1d-7f3a-9b2e-4c5d6e7f8a9b",
+                "tenant_id": "acme",
+                "version": 1,
+                "workflow": "ticket_triage"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeadLetter"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "DeadLetterPage",
+        "type": "object"
+      },
+      "ErrorSummary": {
+        "description": "An error's code, message, permanence and node. The traceback is on the run's detail.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node"
+          },
+          "permanent": {
+            "title": "Permanent",
+            "type": "boolean"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "message",
+          "permanent",
+          "node"
+        ],
+        "title": "ErrorSummary",
+        "type": "object"
+      },
+      "ErrorView": {
+        "description": "An error as it was stored: its code, message, permanence, node and traceback.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node"
+          },
+          "permanent": {
+            "title": "Permanent",
+            "type": "boolean"
+          },
+          "traceback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Traceback"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "message",
+          "permanent",
+          "node",
+          "traceback"
+        ],
+        "title": "ErrorView",
+        "type": "object"
+      },
+      "HistoryEntry": {
+        "description": "An event fired on the run, the states it led from and to, and what it carried.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "$ref": "#/components/schemas/JsonObject"
+          },
+          "event": {
+            "$ref": "#/components/schemas/RunEvent"
+          },
+          "from_state": {
+            "$ref": "#/components/schemas/RunState"
+          },
+          "to_state": {
+            "$ref": "#/components/schemas/RunState"
+          }
+        },
+        "required": [
+          "event",
+          "from_state",
+          "to_state",
+          "at",
+          "detail"
+        ],
+        "title": "HistoryEntry",
+        "type": "object"
+      },
+      "JsonObject": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "type": "object"
+      },
+      "JsonValue": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "items": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "array"
+          },
+          {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "ProgressView": {
+        "description": "The latest progress a long node reported.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "node": {
+            "title": "Node",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "node",
+          "done",
+          "total",
+          "note",
+          "at"
+        ],
+        "title": "ProgressView",
+        "type": "object"
+      },
+      "RunAccepted": {
+        "description": "The run a submit created, or the earlier run of a repeated idempotent request.",
+        "examples": [
+          {
+            "created_at": "2026-11-27T09:00:00Z",
+            "run_id": "019a6b2e-7c1d-7f3a-9b2e-4c5d6e7f8a9b",
+            "state": "queued",
+            "tenant_id": "acme",
+            "version": 1,
+            "workflow": "ticket_triage"
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunState"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "workflow": {
+            "title": "Workflow",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "state",
+          "workflow",
+          "version",
+          "tenant_id",
+          "created_at"
+        ],
+        "title": "RunAccepted",
+        "type": "object"
+      },
+      "RunAction": {
+        "description": "An action a caller can take on a run; each is one or more run events (spec 17).",
+        "enum": [
+          "approve",
+          "cancel",
+          "reject",
+          "replay"
+        ],
+        "title": "RunAction",
+        "type": "string"
+      },
+      "RunDetail": {
+        "description": "Everything about one run (spec 17): its state and what it allows, its records and times.",
+        "examples": [
+          {
+            "approval_request": {
+              "node": "approval",
+              "payload": {
+                "draft": "We are on it."
+              },
+              "requested_at": "2026-11-27T09:00:04Z"
+            },
+            "approvals": [],
+            "available_actions": [
+              "approve",
+              "cancel",
+              "reject"
+            ],
+            "created_at": "2026-11-27T09:00:00Z",
+            "current_nodes": [],
+            "history": [
+              {
+                "at": "2026-11-27T09:00:00Z",
+                "detail": {},
+                "event": "admit",
+                "from_state": "queued",
+                "to_state": "ready"
+              }
+            ],
+            "input": {
+              "ticket": {
+                "description": "Site down",
+                "subject": "Outage"
+              }
+            },
+            "node_attempts": {},
+            "pool": "1c0.5m",
+            "run_id": "019a6b2e-7c1d-7f3a-9b2e-4c5d6e7f8a9b",
+            "segment": 1,
+            "started_at": "2026-11-27T09:00:01Z",
+            "state": "awaiting_approval",
+            "steps": [
+              {
+                "attempt": 1,
+                "finished_at": "2026-11-27T09:00:02Z",
+                "node": "classify",
+                "outcome": "succeeded",
+                "pool": "1c0.5m",
+                "started_at": "2026-11-27T09:00:01Z",
+                "worker_id": "worker-1"
+              }
+            ],
+            "tenant_id": "acme",
+            "trigger": "api",
+            "version": 1,
+            "workflow": "ticket_triage"
+          }
+        ],
+        "properties": {
+          "approval_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalRequestView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "approvals": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovalView"
+            },
+            "title": "Approvals",
+            "type": "array"
+          },
+          "available_actions": {
+            "items": {
+              "$ref": "#/components/schemas/RunAction"
+            },
+            "title": "Available Actions",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "current_nodes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Current Nodes",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntry"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "input": {
+            "$ref": "#/components/schemas/JsonObject"
+          },
+          "node_attempts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Node Attempts",
+            "type": "object"
+          },
+          "pool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pool"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProgressView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retry_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry At"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "segment": {
+            "title": "Segment",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunState"
+          },
+          "step_started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Started At"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepView"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/Trigger"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "worker_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Id"
+          },
+          "workflow": {
+            "title": "Workflow",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "workflow",
+          "version",
+          "tenant_id",
+          "trigger",
+          "state",
+          "available_actions",
+          "input",
+          "result",
+          "error",
+          "pool",
+          "segment",
+          "worker_id",
+          "current_nodes",
+          "step_started_at",
+          "progress",
+          "node_attempts",
+          "retry_at",
+          "approval_request",
+          "steps",
+          "approvals",
+          "history",
+          "created_at",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "RunDetail",
+        "type": "object"
+      },
+      "RunEvent": {
+        "description": "A named thing that happens to a run. Firing one is the only way a run changes state.",
+        "enum": [
+          "admit",
+          "dispatch",
+          "claim",
+          "hand_off",
+          "pause_for_approval",
+          "succeed",
+          "schedule_retry",
+          "fail",
+          "release",
+          "request_cancel",
+          "confirm_cancel",
+          "retry_due",
+          "approve",
+          "reject",
+          "cancel",
+          "replay"
+        ],
+        "title": "RunEvent",
+        "type": "string"
+      },
+      "RunPage": {
+        "description": "One page of runs, newest first. `next_cursor` fetches the next page; None ends the list.",
+        "examples": [
+          {
+            "items": [
+              {
+                "created_at": "2026-11-27T09:00:00Z",
+                "finished_at": "2026-11-27T09:00:05Z",
+                "run_id": "019a6b2e-7c1d-7f3a-9b2e-4c5d6e7f8a9b",
+                "state": "cancelled",
+                "tenant_id": "acme",
+                "version": 1,
+                "workflow": "ticket_triage"
+              }
+            ],
+            "next_cursor": "019a6b2e-7c1d-7f3a-9b2e-4c5d6e7f8a9b"
+          }
+        ],
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RunSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "RunPage",
+        "type": "object"
+      },
+      "RunState": {
+        "description": "Where a run is in its life. Only the run machine decides how one state leads to another.",
+        "enum": [
+          "queued",
+          "ready",
+          "dispatched",
+          "running",
+          "retry_wait",
+          "awaiting_approval",
+          "cancelling",
+          "succeeded",
+          "failed",
+          "rejected",
+          "cancelled"
+        ],
+        "title": "RunState",
+        "type": "string"
+      },
+      "RunSummary": {
+        "description": "A run's identity, state and times, without its records.",
+        "examples": [
+          {
+            "created_at": "2026-11-27T09:00:00Z",
+            "finished_at": "2026-11-27T09:00:05Z",
+            "run_id": "019a6b2e-7c1d-7f3a-9b2e-4c5d6e7f8a9b",
+            "state": "cancelled",
+            "tenant_id": "acme",
+            "version": 1,
+            "workflow": "ticket_triage"
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunState"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "workflow": {
+            "title": "Workflow",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "workflow",
+          "version",
+          "tenant_id",
+          "state",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "RunSummary",
+        "type": "object"
+      },
+      "ScheduleInfo": {
+        "description": "A cron entry: its name, cron line (UTC), the tenant it runs for and the input it sends.",
+        "properties": {
+          "cron": {
+            "title": "Cron",
+            "type": "string"
+          },
+          "input": {
+            "$ref": "#/components/schemas/JsonObject"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "cron",
+          "tenant_id",
+          "input"
+        ],
+        "title": "ScheduleInfo",
+        "type": "object"
+      },
+      "StepOutcome": {
+        "description": "How one run of a node ended. A step is a record, not a state.",
+        "enum": [
+          "succeeded",
+          "failed",
+          "paused"
+        ],
+        "title": "StepOutcome",
+        "type": "string"
+      },
+      "StepView": {
+        "description": "One node having run once: where, by whom, how it ended and when.",
+        "properties": {
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finished_at": {
+            "format": "date-time",
+            "title": "Finished At",
+            "type": "string"
+          },
+          "node": {
+            "title": "Node",
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/StepOutcome"
+          },
+          "pool": {
+            "title": "Pool",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "worker_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Id"
+          }
+        },
+        "required": [
+          "node",
+          "attempt",
+          "outcome",
+          "error",
+          "pool",
+          "worker_id",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "StepView",
+        "type": "object"
+      },
+      "SubmitBody": {
+        "additionalProperties": false,
+        "description": "A request to run a workflow: the latest version unless one is named.",
+        "examples": [
+          {
+            "input": {
+              "ticket": {
+                "description": "Charged twice",
+                "subject": "Refund"
+              }
+            },
+            "tenant_id": "acme",
+            "workflow": "ticket_triage"
+          }
+        ],
+        "properties": {
+          "input": {
+            "additionalProperties": false,
+            "propertyNames": {
+              "$ref": "#/components/schemas/_Key"
+            },
+            "title": "Input",
+            "type": "object"
+          },
+          "tenant_id": {
+            "default": "default",
+            "maxLength": 255,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "workflow": {
+            "maxLength": 255,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Workflow",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow",
+          "input"
+        ],
+        "title": "SubmitBody",
+        "type": "object"
+      },
+      "Trigger": {
+        "description": "What created a run.",
+        "enum": [
+          "api",
+          "cron"
+        ],
+        "title": "Trigger",
+        "type": "string"
+      },
+      "WorkflowInfo": {
+        "description": "A workflow, its latest version and every version registered, oldest first.",
+        "examples": [
+          {
+            "latest": 1,
+            "name": "video_transcode",
+            "versions": [
+              {
+                "description": "Split, transcode on the large pool, publish.",
+                "entry_nodes": [
+                  "split"
+                ],
+                "nodes": {
+                  "publish": "1c0.5m",
+                  "split": "1c0.5m",
+                  "transcode": "2c2m"
+                },
+                "schedules": [
+                  {
+                    "cron": "* * * * *",
+                    "input": {
+                      "chunks": 4,
+                      "video_id": "v1"
+                    },
+                    "name": "demo",
+                    "tenant_id": "demo"
+                  }
+                ],
+                "version": 1
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "latest": {
+            "title": "Latest",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowVersionInfo"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "latest",
+          "versions"
+        ],
+        "title": "WorkflowInfo",
+        "type": "object"
+      },
+      "WorkflowVersionInfo": {
+        "description": "A version's entry nodes, each node with the pool it runs on, and its schedules.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "entry_nodes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entry Nodes",
+            "type": "array"
+          },
+          "nodes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Nodes",
+            "type": "object"
+          },
+          "schedules": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleInfo"
+            },
+            "title": "Schedules",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "description",
+          "entry_nodes",
+          "nodes",
+          "schedules"
+        ],
+        "title": "WorkflowVersionInfo",
+        "type": "object"
+      },
+      "_Key": {
+        "pattern": "^[^\\x00]*$",
+        "type": "string"
+      },
+      "_Value": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "pattern": "^[^\\x00]*$",
+            "type": "string"
+          },
+          {
+            "items": {
+              "$ref": "#/components/schemas/_Value"
+            },
+            "type": "array"
+          },
+          {
+            "additionalProperties": false,
+            "propertyNames": {
+              "$ref": "#/components/schemas/_Key"
+            },
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    }
+  },
+  "info": {
+    "description": "dagrunner runs agentic workflows, written as LangGraph graphs, durably on worker pools.\nEvery error is an RFC 9457 problem document (`application/problem+json`).\n",
+    "title": "dagrunner",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/dead-letters": {
+      "get": {
+        "description": "List failed runs newest first; a replay takes one off the list.",
+        "operationId": "list_dead_letters",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workflow",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workflow"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeadLetterPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "One error, as RFC 9457 problem details.\n\n`type` is the error's short code (`run_not_found`), a relative URI reference, or\n`about:blank` for a plain HTTP error such as an unknown path. A 409 adds the run's current\n`state` and the `allowed_actions` there, so the caller knows what it may do instead.",
+                  "examples": [
+                    {
+                      "allowed_actions": [
+                        "cancel"
+                      ],
+                      "detail": "run: event 'reject' is not permitted in state 'ready'",
+                      "state": "ready",
+                      "status": 409,
+                      "title": "Conflict",
+                      "type": "invalid_transition"
+                    }
+                  ],
+                  "properties": {
+                    "allowed_actions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Allowed Actions"
+                    },
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "State"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "List Dead Letters",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/healthz": {
+      "get": {
+        "description": "Say the process is up; it looks at nothing outside it.",
+        "operationId": "healthz",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "status": "ok"
+                },
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Healthz",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Healthz",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/readyz": {
+      "get": {
+        "description": "Say the API can serve: Postgres runs `SELECT 1` and RabbitMQ reports a queue depth.\n\nThe answer names only which service failed; what went wrong, with hosts and ports, goes\nto the log.",
+        "operationId": "readyz",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "status": "ready"
+                },
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Readyz",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "One error, as RFC 9457 problem details.\n\n`type` is the error's short code (`run_not_found`), a relative URI reference, or\n`about:blank` for a plain HTTP error such as an unknown path. A 409 adds the run's current\n`state` and the `allowed_actions` there, so the caller knows what it may do instead.",
+                  "examples": [
+                    {
+                      "allowed_actions": [
+                        "cancel"
+                      ],
+                      "detail": "run: event 'reject' is not permitted in state 'ready'",
+                      "state": "ready",
+                      "status": 409,
+                      "title": "Conflict",
+                      "type": "invalid_transition"
+                    }
+                  ],
+                  "properties": {
+                    "allowed_actions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Allowed Actions"
+                    },
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "State"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Readyz",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/runs": {
+      "get": {
+        "description": "List runs newest first; `cursor` is the last run ID of the page before.",
+        "operationId": "list_runs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workflow",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workflow"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RunState"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "One error, as RFC 9457 problem details.\n\n`type` is the error's short code (`run_not_found`), a relative URI reference, or\n`about:blank` for a plain HTTP error such as an unknown path. A 409 adds the run's current\n`state` and the `allowed_actions` there, so the caller knows what it may do instead.",
+                  "examples": [
+                    {
+                      "allowed_actions": [
+                        "cancel"
+                      ],
+                      "detail": "run: event 'reject' is not permitted in state 'ready'",
+                      "state": "ready",
+                      "status": 409,
+                      "title": "Conflict",
+                      "type": "invalid_transition"
+                    }
+                  ],
+                  "properties": {
+                    "allowed_actions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Allowed Actions"
+                    },
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "State"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "List Runs",
+        "tags": [
+          "runs"
+        ]
+      },
+      "post": {
+        "description": "Start a run. A repeat of an idempotent request answers 200 with the first run.",
+        "operationId": "submit_run",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAccepted"
+                }
+              }
+            },
+            "description": "A repeat",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "Present, as `true`, on a repeat",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "Where the run can be read",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAccepted"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "description": "Where the run can be read",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "links": {
+              "cancel_run": {
+                "operationId": "cancel_run",
+                "parameters": {
+                  "run_id": "$response.body#/run_id"
+                }
+              },
+              "decide_approval": {
+                "operationId": "decide_approval",
+                "parameters": {
+                  "run_id": "$response.body#/run_id"
+                }
+              },
+              "get_run": {
+                "operationId": "get_run",
+                "parameters": {
+                  "run_id": "$response.body#/run_id"
+                }
+              },
+              "replay_run": {
+                "operationId": "replay_run",
+                "parameters": {
+                  "run_id": "$response.body#/run_id"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "One error, as RFC 9457 problem details.\n\n`type` is the error's short code (`run_not_found`), a relative URI reference, or\n`about:blank` for a plain HTTP error such as an unknown path. A 409 adds the run's current\n`state` and the `allowed_actions` there, so the caller knows what it may do instead.",
+                  "examples": [
+                    {
+                      "allowed_actions": [
+                        "cancel"
+                      ],
+                      "detail": "run: event 'reject' is not permitted in state 'ready'",
+                      "state": "ready",
+                      "status": 409,
+                      "title": "Conflict",
+                      "type": "invalid_transition"
+                    }
+                  ],
+                  "properties": {
+                    "allowed_actions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Allowed Actions"
+                    },
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "State"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "One error, as RFC 9457 problem details.\n\n`type` is the error's short code (`run_not_found`), a relative URI reference, or\n`about:blank` for a plain HTTP error such as an unknown path. A 409 adds the run's current\n`state` and the `allowed_actions` there, so the caller knows what it may do instead.",
+                  "examples": [
+                    {
+                      "allowed_actions": [
+                        "cancel"
+                      ],
+                      "detail": "run: event 'reject' is not permitted in state 'ready'",
+                      "state": "ready",
+                      "status": 409,
+                      "title": "Conflict",
+                      "type": "invalid_transition"
+                    }
+                  ],
+                  "properties": {
+                    "allowed_actions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Allowed Actions"
+                    },
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "State"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "One error, as RFC 9457 problem details.\n\n`type` is the error's short code (`run_not_found`), a relative URI reference, or\n`about:blank` for a plain HTTP error such as an unknown path. A 409 adds the run's current\n`state` and the `allowed_actions` there, so the caller knows what it may do instead.",
+                  "examples": [
+                    {
+                      "allowed_actions": [
+                        "cancel"
+                      ],
+                      "detail": "run: event 'reject' is not permitted in state 'ready'",
+                      "state": "ready",
+                      "status": 409,
+                      "title": "Conflict",
+                      "type": "invalid_transition"
+                    }
+                  ],
+                  "properties": {
+                    "allowed_actions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Allowed Actions"
+                    },
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "State"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Submit Run",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/runs/{run_id}": {
+      "get": {
+        "description": "Show a run: its state, what it allows, its steps, approvals and history.",
+        "operationId": "get_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "One error, as RFC 9457 problem details.\n\n`type` is the error's short code (`run_not_found`), a relative URI reference, or\n`about:blank` for a plain HTTP error such as an unknown path. A 409 adds the run's current\n`state` and the `allowed_actions` there, so the caller knows what it may do instead.",
+                  "examples": [
+                    {
+                      "allowed_actions": [
+                        "cancel"
+                      ],
+                      "detail": "run: event 'reject' is not permitted in state 'ready'",
+                      "state": "ready",
+                      "status": 409,
+                      "title": "Conflict",
+                      "type": "invalid_transition"
+                    }
+                  ],
+                  "properties": {
+                    "allowed_actions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Allowed Actions"
+                    },
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "State"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "One error, as RFC 9457 problem details.\n\n`type` is the error's short code (`run_not_found`), a relative URI reference, or\n`about:blank` for a plain HTTP error such as an unknown path. A 409 adds the run's current\n`state` and the `allowed_actions` there, so the caller knows what it may do instead.",
+                  "examples": [
+                    {
+                      "allowed_actions": [
+                        "cancel"
+                      ],
+                      "detail": "run: event 'reject' is not permitted in state 'ready'",
+                      "state": "ready",
+                      "status": 409,
+                      "title": "Conflict",
+                      "type": "invalid_transition"
+                    }
+                  ],
+                  "properties": {
+                    "allowed_actions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Allowed Actions"
+                    },
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "State"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Get Run",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/runs/{run_id}/approval": {
+      "post": {
+        "description": "Approve or reject a run waiting for approval; a second decision is a 409.",
+        "operationId": "decide_approval",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "One error, as RFC 9457 problem details.\n\n`type` is the error's short code (`run_not_found`), a relative URI reference, or\n`about:blank` for a plain HTTP error such as an unknown path. A 409 adds the run's current\n`state` and the `allowed_actions` there, so the caller knows what it may do instead.",
+                  "examples": [
+                    {
+                      "allowed_actions": [
+                        "cancel"
+                      ],
+                      "detail": "run: event 'reject' is not permitted in state 'ready'",
+                      "state": "ready",
+                      "status": 409,
+                      "title": "Conflict",
+                      "type": "invalid_transition"
+                    }
+                  ],
+                  "properties": {
+                    "allowed_actions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Allowed Actions"
+                    },
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "State"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "One error, as RFC 9457 problem details.\n\n`type` is the error's short code (`run_not_found`), a relative URI reference, or\n`about:blank` for a plain HTTP error such as an unknown path. A 409 adds the run's current\n`state` and the `allowed_actions` there, so the caller knows what it may do instead.",
+                  "examples": [
+                    {
+                      "allowed_actions": [
+                        "cancel"
+                      ],
+                      "detail": "run: event 'reject' is not permitted in state 'ready'",
+                      "state": "ready",
+                      "status": 409,
+                      "title": "Conflict",
+                      "type": "invalid_transition"
+                    }
+                  ],
+                  "properties": {
+                    "allowed_actions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Allowed Actions"
+                    },
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "State"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "One error, as RFC 9457 problem details.\n\n`type` is the error's short code (`run_not_found`), a relative URI reference, or\n`about:blank` for a plain HTTP error such as an unknown path. A 409 adds the run's current\n`state` and the `allowed_actions` there, so the caller knows what it may do instead.",
+                  "examples": [
+                    {
+                      "allowed_actions": [
+                        "cancel"
+                      ],
+                      "detail": "run: event 'reject' is not permitted in state 'ready'",
+                      "state": "ready",
+                      "status": 409,
+                      "title": "Conflict",
+                      "type": "invalid_transition"
+                    }
+                  ],
+                  "properties": {
+                    "allowed_actions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Allowed Actions"
+                    },
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "State"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "One error, as RFC 9457 problem details.\n\n`type` is the error's short code (`run_not_found`), a relative URI reference, or\n`about:blank` for a plain HTTP error such as an unknown path. A 409 adds the run's current\n`state` and the `allowed_actions` there, so the caller knows what it may do instead.",
+                  "examples": [
+                    {
+                      "allowed_actions": [
+                        "cancel"
+                      ],
+                      "detail": "run: event 'reject' is not permitted in state 'ready'",
+                      "state": "ready",
+                      "status": 409,
+                      "title": "Conflict",
+                      "type": "invalid_transition"
+                    }
+                  ],
+                  "properties": {
+                    "allowed_actions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Allowed Actions"
+                    },
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "State"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Decide Approval",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/runs/{run_id}/cancel": {
+      "post": {
+        "description": "Cancel a run: at once unless it is running, when its worker is asked to stop it.",
+        "operationId": "cancel_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "One error, as RFC 9457 problem details.\n\n`type` is the error's short code (`run_not_found`), a relative URI reference, or\n`about:blank` for a plain HTTP error such as an unknown path. A 409 adds the run's current\n`state` and the `allowed_actions` there, so the caller knows what it may do instead.",
+                  "examples": [
+                    {
+                      "allowed_actions": [
+                        "cancel"
+                      ],
+                      "detail": "run: event 'reject' is not permitted in state 'ready'",
+                      "state": "ready",
+                      "status": 409,
+                      "title": "Conflict",
+                      "type": "invalid_transition"
+                    }
+                  ],
+                  "properties": {
+                    "allowed_actions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Allowed Actions"
+                    },
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "State"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "One error, as RFC 9457 problem details.\n\n`type` is the error's short code (`run_not_found`), a relative URI reference, or\n`about:blank` for a plain HTTP error such as an unknown path. A 409 adds the run's current\n`state` and the `allowed_actions` there, so the caller knows what it may do instead.",
+                  "examples": [
+                    {
+                      "allowed_actions": [
+                        "cancel"
+                      ],
+                      "detail": "run: event 'reject' is not permitted in state 'ready'",
+                      "state": "ready",
+                      "status": 409,
+                      "title": "Conflict",
+                      "type": "invalid_transition"
+                    }
+                  ],
+                  "properties": {
+                    "allowed_actions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Allowed Actions"
+                    },
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "State"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "One error, as RFC 9457 problem details.\n\n`type` is the error's short code (`run_not_found`), a relative URI reference, or\n`about:blank` for a plain HTTP error such as an unknown path. A 409 adds the run's current\n`state` and the `allowed_actions` there, so the caller knows what it may do instead.",
+                  "examples": [
+                    {
+                      "allowed_actions": [
+                        "cancel"
+                      ],
+                      "detail": "run: event 'reject' is not permitted in state 'ready'",
+                      "state": "ready",
+                      "status": 409,
+                      "title": "Conflict",
+                      "type": "invalid_transition"
+                    }
+                  ],
+                  "properties": {
+                    "allowed_actions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Allowed Actions"
+                    },
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "State"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Cancel Run",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/runs/{run_id}/replay": {
+      "post": {
+        "description": "Resume a failed run at the node that failed.",
+        "operationId": "replay_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "One error, as RFC 9457 problem details.\n\n`type` is the error's short code (`run_not_found`), a relative URI reference, or\n`about:blank` for a plain HTTP error such as an unknown path. A 409 adds the run's current\n`state` and the `allowed_actions` there, so the caller knows what it may do instead.",
+                  "examples": [
+                    {
+                      "allowed_actions": [
+                        "cancel"
+                      ],
+                      "detail": "run: event 'reject' is not permitted in state 'ready'",
+                      "state": "ready",
+                      "status": 409,
+                      "title": "Conflict",
+                      "type": "invalid_transition"
+                    }
+                  ],
+                  "properties": {
+                    "allowed_actions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Allowed Actions"
+                    },
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "State"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "One error, as RFC 9457 problem details.\n\n`type` is the error's short code (`run_not_found`), a relative URI reference, or\n`about:blank` for a plain HTTP error such as an unknown path. A 409 adds the run's current\n`state` and the `allowed_actions` there, so the caller knows what it may do instead.",
+                  "examples": [
+                    {
+                      "allowed_actions": [
+                        "cancel"
+                      ],
+                      "detail": "run: event 'reject' is not permitted in state 'ready'",
+                      "state": "ready",
+                      "status": 409,
+                      "title": "Conflict",
+                      "type": "invalid_transition"
+                    }
+                  ],
+                  "properties": {
+                    "allowed_actions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Allowed Actions"
+                    },
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "State"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "One error, as RFC 9457 problem details.\n\n`type` is the error's short code (`run_not_found`), a relative URI reference, or\n`about:blank` for a plain HTTP error such as an unknown path. A 409 adds the run's current\n`state` and the `allowed_actions` there, so the caller knows what it may do instead.",
+                  "examples": [
+                    {
+                      "allowed_actions": [
+                        "cancel"
+                      ],
+                      "detail": "run: event 'reject' is not permitted in state 'ready'",
+                      "state": "ready",
+                      "status": 409,
+                      "title": "Conflict",
+                      "type": "invalid_transition"
+                    }
+                  ],
+                  "properties": {
+                    "allowed_actions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Allowed Actions"
+                    },
+                    "detail": {
+                      "title": "Detail",
+                      "type": "string"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "State"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Replay Run",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/state-machines": {
+      "get": {
+        "description": "The run machine: its states, events, and where each event leads from and to.",
+        "operationId": "get_state_machines",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "events": [
+                    "admit",
+                    "dispatch",
+                    "claim",
+                    "hand_off",
+                    "pause_for_approval",
+                    "succeed",
+                    "schedule_retry",
+                    "fail",
+                    "release",
+                    "request_cancel",
+                    "confirm_cancel",
+                    "retry_due",
+                    "approve",
+                    "reject",
+                    "cancel",
+                    "replay"
+                  ],
+                  "final_states": [
+                    "succeeded",
+                    "rejected",
+                    "cancelled"
+                  ],
+                  "initial": "queued",
+                  "name": "run",
+                  "states": [
+                    "queued",
+                    "ready",
+                    "dispatched",
+                    "running",
+                    "retry_wait",
+                    "awaiting_approval",
+                    "cancelling",
+                    "succeeded",
+                    "failed",
+                    "rejected",
+                    "cancelled"
+                  ],
+                  "transitions": [
+                    {
+                      "event": "admit",
+                      "from": [
+                        "queued"
+                      ],
+                      "to": "ready"
+                    },
+                    {
+                      "event": "dispatch",
+                      "from": [
+                        "ready"
+                      ],
+                      "to": "dispatched"
+                    },
+                    {
+                      "event": "claim",
+                      "from": [
+                        "dispatched"
+                      ],
+                      "to": "running"
+                    },
+                    {
+                      "event": "hand_off",
+                      "from": [
+                        "running"
+                      ],
+                      "to": "ready"
+                    },
+                    {
+                      "event": "pause_for_approval",
+                      "from": [
+                        "running"
+                      ],
+                      "to": "awaiting_approval"
+                    },
+                    {
+                      "event": "succeed",
+                      "from": [
+                        "running"
+                      ],
+                      "to": "succeeded"
+                    },
+                    {
+                      "event": "schedule_retry",
+                      "from": [
+                        "running"
+                      ],
+                      "to": "retry_wait"
+                    },
+                    {
+                      "event": "fail",
+                      "from": [
+                        "running"
+                      ],
+                      "to": "failed"
+                    },
+                    {
+                      "event": "release",
+                      "from": [
+                        "running"
+                      ],
+                      "to": "ready"
+                    },
+                    {
+                      "event": "request_cancel",
+                      "from": [
+                        "running"
+                      ],
+                      "to": "cancelling"
+                    },
+                    {
+                      "event": "confirm_cancel",
+                      "from": [
+                        "cancelling"
+                      ],
+                      "to": "cancelled"
+                    },
+                    {
+                      "event": "retry_due",
+                      "from": [
+                        "retry_wait"
+                      ],
+                      "to": "ready"
+                    },
+                    {
+                      "event": "approve",
+                      "from": [
+                        "awaiting_approval"
+                      ],
+                      "to": "ready"
+                    },
+                    {
+                      "event": "reject",
+                      "from": [
+                        "awaiting_approval"
+                      ],
+                      "to": "rejected"
+                    },
+                    {
+                      "event": "cancel",
+                      "from": [
+                        "queued",
+                        "ready",
+                        "dispatched",
+                        "retry_wait",
+                        "awaiting_approval"
+                      ],
+                      "to": "cancelled"
+                    },
+                    {
+                      "event": "replay",
+                      "from": [
+                        "failed"
+                      ],
+                      "to": "ready"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "State Machines",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/workflows": {
+      "get": {
+        "description": "Every registered workflow with its versions, their nodes' pools and schedules.",
+        "operationId": "list_workflows",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowInfo"
+                  },
+                  "title": "Response List Workflows",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Workflows",
+        "tags": [
+          "meta"
+        ]
+      }
+    }
+  }
+}

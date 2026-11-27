@@ -54,4 +54,10 @@ coverage:
 state-docs:
 	uv run python -m scripts.state_docs
 
-.PHONY: setup doctor up down logs ps format lint check-types test test-integration coverage state-docs
+openapi:
+	uv run python -m scripts.export_openapi
+
+test-fuzz:
+	uv run pytest -m fuzz
+
+.PHONY: setup doctor up down logs ps format lint check-types test test-integration coverage state-docs openapi test-fuzz

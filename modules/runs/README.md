@@ -83,14 +83,39 @@ It holds the run's values, the run machine, the transitioner and the operations 
   is logged and passed over, as above. `DueRetriesJob` calls it every second from the
   scheduler; it matches the `Job` protocol of `modules/schedules` by shape, without importing
   it.
+- `services/`, the read side. `RunQueries`, behind `RunReader`, reads what the API shows, each in
+  one transaction: `detail(run_id)` is a `RunWithRecords` (the run with its steps, approvals and
+  history) or `RunNotFound`; `page(filter, limit, cursor)` lists runs newest first;
+  `dead_letters(...)` is the same list for `failed` runs only, since that state is the dead-letter
+  list; `workflows()` reads every registered snapshot. `available_actions(state)` says which
+  `RunAction` (`approve`, `cancel`, `reject`, `replay`, in `enums/`) the run machine permits in
+  a state: an action is available when one of its events may fire there, and cancel is
+  `cancel` or `request_cancel`.
+- `routers/`: the run routes of spec section 17. `runs_router` (submit, list, show, cancel and
+  replay), `approvals_router`, `dead_letters_router` and `state_machines_router` (the run machine
+  as `RUN_MACHINE.describe()` gives it). Each route parses its request into a schema, calls one
+  operation or query, and maps the DTO it gets back to a response schema; it is handed a
+  callable that returns the operation, so the app can be built, for its OpenAPI document, with
+  nothing behind it. Every error status a route can answer is declared with `Problem`, and the
+  202 of a submit links `run_id` to the four operations on one run. `run_views.py` holds what
+  the routers share: the DTO-to-schema mapping and paging, which reads `limit + 1` runs so a
+  page has a cursor only when more come after it.
+- `schemas/`: the HTTP bodies, one pydantic model per file. In: `SubmitBody` and `ApprovalBody`.
+  Out: `RunAccepted`, `RunSummary`, `RunPage`, `RunDetail` (with `ErrorView`, `StepView`,
+  `ProgressView`, `ApprovalRequestView`, `ApprovalView` and `HistoryEntry`), `DeadLetter` and
+  `DeadLetterPage` (whose errors are `ErrorSummary`, without the traceback the detail keeps).
+  `storable_text.py` holds the text and JSON types a request may carry: no NUL character, no NaN
+  or infinity, and at most 255 characters for a name that goes into an index (`ShortName`: the
+  workflow, the tenant and the idempotency key). Postgres would refuse each, and a request
+  carrying one must be a 422, not a 500.
 - `models/`: the `runs`, `run_steps`, `approvals` and `state_history` tables (`RunModel`,
   `RunStepModel`, `ApprovalModel`, `StateHistoryModel`).
 - `repositories/`: `PostgresRunRepository`, `PostgresRunStepRepository`,
   `PostgresApprovalRepository` and `PostgresHistoryRepository`, each behind its protocol in
   `protocols/`, and `run_codecs.py` for the JSON columns. They return the DTOs above, never a
   model.
-- `protocols/`: `StateChangeListener` and `RunCreatedListener`, the four repository protocols and
-  `RunsUnitOfWork` (`runs`, `steps`, `approvals`, `history`, `workflows`) with
+- `protocols/`: `StateChangeListener` and `RunCreatedListener`, `RunReader`, the four repository
+  protocols and `RunsUnitOfWork` (`runs`, `steps`, `approvals`, `history`, `workflows`) with
   `RunsUnitOfWorkFactory`; `RunFilter` in `dto/` says which runs a listing returns.
 
 What the run repository promises:
@@ -123,9 +148,9 @@ raises `InvalidEntity` when its `node` and its error's `node` are both set and d
 `RunUpdate` has no `state` key on purpose. A run's state only changes by firing an event on the
 run machine through the transitioner.
 
-The values, the errors, `RunFilter` and the protocols are importable from `modules.runs`, which
-loads no heavy library. Models and repositories are
-imported by their file path.
+The values, the errors, `RunFilter`, `RunQueries`, `RunAction`, `available_actions` and the
+protocols are importable from `modules.runs`, which loads no heavy library. Models,
+repositories, routers and schemas are imported by their file path.
 
 Extending it: something that must happen with every state change (a metric, an audit) is a new
 `StateChangeListener` passed to `build_transitioner`, and the same for created runs with a
@@ -134,4 +159,5 @@ run is a new `RunEvent` member, a new row in `run_machine.py` and a new operatio
 that fires it; then `make state-docs`. A new column is a new field on `Run`, a column on `RunModel`,
 a new migration and, if an event may set it, a new key on `RunUpdate` (a JSON column also gets an
 adapter in `run_codecs.py`). A new query is a method on the protocol and on its Postgres class. A
-new kind of segment ending is a new DTO added to one of the two unions.
+new kind of segment ending is a new DTO added to one of the two unions. A new route is a function
+in a router that maps a DTO to a schema, and the app includes its router once.

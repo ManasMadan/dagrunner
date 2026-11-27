@@ -30,6 +30,7 @@ from modules.runs import (
     ReplayRun,
     RetryDueRuns,
     RunCreator,
+    RunQueries,
     SubmitRun,
     Transitioner,
 )
@@ -63,6 +64,7 @@ class Platform:
     retry_due: RetryDueRuns
     reap: ReapDeadWorkers
     republish: RepublishDispatched
+    queries: RunQueries
 
     def close(self) -> None:
         """Close the broker connection and the database pool."""
@@ -120,4 +122,5 @@ def build_platform(settings: Settings, clock: Clock | None = None) -> Platform:
         republish=RepublishDispatched(
             uow_factory, now, producer, PoolRouter(), pools, settings.republish_after_s
         ),
+        queries=RunQueries(uow_factory),
     )

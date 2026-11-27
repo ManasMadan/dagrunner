@@ -27,3 +27,10 @@ Each module's errors live in its own `errors/` folder: `base_error.py` defines
 fails on an error that does not inherit `BaseError` or lives anywhere else.
 
 `InvalidEntity` is raised when a value is built with fields that cannot all be true at once.
+
+`Problem` (`problem_schema.py`) is the shape every HTTP error leaves the API in, the problem
+details of RFC 9457 sent as `application/problem+json`: `type` (the error's short code, or
+`about:blank` for a plain HTTP error), `title`, `status` and `detail`, and on a 409 the run's
+`state` and its `allowed_actions`. `problem_responses(*statuses)` declares those statuses on a
+route with the schema inline under `application/problem+json`, so the OpenAPI document names
+the media type that is really sent.

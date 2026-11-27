@@ -14,6 +14,8 @@
       "Bash(make test-integration)",
       "Bash(make coverage)",
       "Bash(make state-docs)",
+      "Bash(make openapi)",
+      "Bash(make test-fuzz)",
       "Bash(make format lint check-types test)",
       "Bash(uv run ruff *)",
       "Bash(uv run basedpyright*)",

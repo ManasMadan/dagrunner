@@ -1,10 +1,20 @@
 """Puts a run in the state a test needs by firing the run machine's events, as the platform does."""
 
+import uuid
 from collections.abc import Callable
 
 from apps.postgres_unit_of_work import PostgresUnitOfWork
 from core.types import JsonObject, TenantId, new_run_id
-from modules.runs import ApprovalRequest, Run, RunEvent, RunUpdate, StateChange, Transitioner
+from modules.runs import (
+    ApprovalRequest,
+    Run,
+    RunEvent,
+    RunStep,
+    RunUpdate,
+    StateChange,
+    StepOutcome,
+    Transitioner,
+)
 from tests.support.builders import new_run
 from tests.support.fakes import FakeClock
 
@@ -73,6 +83,16 @@ class RunStates:
             assert uow.runs.update_owned(run.id, run.segment, update)
             uow.commit()
         return self.read(run)
+
+    def record_step(self, run: Run, node: str) -> None:
+        """Append a step saying `node` succeeded on its first try, as the segment runner does."""
+        now = self._clock.now()
+        step = RunStep(
+            uuid.uuid7(), run.id, node, 1, StepOutcome.SUCCEEDED, None, "1c0.5m", "w1", now, now
+        )
+        with self._uow_factory() as uow:
+            uow.steps.append(step)
+            uow.commit()
 
     def read(self, run: Run) -> Run:
         """Read `run` back as it is now."""

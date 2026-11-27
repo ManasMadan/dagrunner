@@ -106,3 +106,9 @@ other test uses.
 Extending it: a new node setting is a field on `DefaultsFile` or `NodeFile` in `schemas/`, a
 field on `NodeSettings` in `dto/`, and one line in `build_snapshot._node`. A new pool is one
 entry in `workflows/pools.yaml`.
+
+`routers/workflows_router.py` serves `GET /workflows`: every registered workflow, its latest
+version, and each version's entry nodes, the pool each node runs on and its schedules, as the
+`WorkflowInfo`, `WorkflowVersionInfo` and `ScheduleInfo` schemas. It reads through
+`WorkflowCatalog`, a protocol with one method, `workflows()`; the runs module's `RunQueries`
+answers it, which keeps this module from importing the one above it.

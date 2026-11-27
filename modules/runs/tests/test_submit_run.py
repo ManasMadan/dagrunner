@@ -27,6 +27,7 @@ from modules.runs.services.run_creator import RunCreator
 from modules.runs.services.submit_run_service import SubmitRun
 from modules.workflows import UnknownVersion, UnknownWorkflow
 from modules.workflows.workflows_module import build_register_workflows
+from tests.support.after_commit import broken
 from tests.support.builders import new_run
 from tests.support.fakes import FakeClock
 from tests.support.registration import DEFAULTS, POOLS, WORKFLOWS, register_samples
@@ -273,3 +274,15 @@ def test_two_first_submits_with_one_key_create_one_run(
     assert sorted(result.replayed for result in results) == [False, True]
     assert results[0].run.id == results[1].run.id
     assert count_runs(uow_factory) == 1
+
+
+def test_a_failed_admit_after_the_commit_is_logged_and_passed_over(
+    uow_factory: Factory, clock: FakeClock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The run is committed and returned; the scheduler's backup job admits it later."""
+    register_samples(uow_factory)
+    result = SubmitRun(uow_factory, RunCreator(clock), broken).execute(REQUEST)
+    assert result.run.state is RunState.QUEUED
+    with uow_factory() as uow:
+        assert uow.runs.get(result.run.id) == result.run
+    assert '"admit_after_submit_failed"' in capsys.readouterr().out

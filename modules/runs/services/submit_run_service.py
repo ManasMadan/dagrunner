@@ -4,6 +4,7 @@ import hashlib
 import json
 from collections.abc import Callable
 
+from core.logging import setup_logger
 from modules.runs.dto.new_run_dto import NewRun
 from modules.runs.dto.run_dto import Run
 from modules.runs.dto.submit_request_dto import SubmitRequest
@@ -17,6 +18,8 @@ from modules.runs.protocols.runs_unit_of_work_protocol import (
 )
 from modules.runs.services.run_creator import RunCreator
 from modules.workflows import UnknownVersion, UnknownWorkflow, WorkflowSnapshot
+
+logger = setup_logger(__name__)
 
 
 class SubmitRun:
@@ -63,7 +66,12 @@ class SubmitRun:
                     return replayed(earlier, request.idempotency_key, request_hash)
             run = self._creator.create(uow, new_run(request, snapshot, request_hash))
             uow.commit()
-        self._admit(run.workflow_name)
+        # A lost admission is made good by the scheduler's backup job (spec section 15), so a
+        # failure here must not turn a committed run into an error for the caller.
+        try:
+            self._admit(run.workflow_name)
+        except Exception:
+            logger.exception("admit_after_submit_failed", run_id=str(run.id))
         return SubmitResult(run, replayed=False)
 
 
