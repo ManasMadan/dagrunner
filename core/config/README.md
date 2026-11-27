@@ -5,6 +5,11 @@ variable of the same name in upper case, then from `.env` in the working directo
 lists every one with a comment, and a test checks that the two agree. A line written `# KEY=` in
 `.env.example` is left at its default in the code.
 
+`LlmSettings` holds the three settings a workflow's chat model is built from: `LLM_MODE`,
+`LLM_MODEL` and `MOCK_LLM_DELAY_S`. They sit apart from `Settings` so a manager run on a
+developer's machine (`python -m managers.ticket_triage`) can read them without a database or
+broker URL, which `Settings` requires.
+
 Only a process's entry point (its `apps/<process>/main.py`) calls `get_settings()`.
 Everything below it gets the values it needs passed in. `get_settings()` reads once per process.
 `load_settings(cls)` builds any settings class the same way, so a manager with settings of its own
@@ -12,10 +17,10 @@ uses it too. Every settings class reads the same `.env`, so each one ignores the
 
 The values are checked when they are read:
 
-- Durations, counts and limits must be above zero; `MOCK_LLM_DELAY_S` may be zero and the retry
-  backoff factor must be at least 1.
+- Durations, counts and limits must be above zero; the retry backoff factor must be at least 1.
+  In `LlmSettings`, `MOCK_LLM_DELAY_S` may be zero but not negative.
 - `HEARTBEAT_TIMEOUT_S` must be longer than `HEARTBEAT_INTERVAL_S`.
-- `LLM_MODE=real` needs `LLM_MODEL`.
+- `LLM_MODE=real` needs `LLM_MODEL` (`LlmSettings`).
 - Each `FAULTS` entry must read `workflow.node:point@attempt`, with no empty or repeated entry.
   `fault_set` returns them as a set. Each names a place where a node's process exits on purpose,
   for the failure tests.

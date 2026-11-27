@@ -1,0 +1,22 @@
+name: ticket_triage
+version: 1
+description: Classify a ticket, draft a reply, approve if high severity, send.
+concurrency:
+  max_runs: 20
+  per_tenant:
+    max_runs: 5
+    overrides:
+      7f3c1e0a: 15
+defaults:
+  runs_on: 1c0.5m
+  resources: {cpu: 250m, memory: 256Mi}
+  timeout: 120s
+  retry: {max_attempts: 3, initial_delay: 1s, backoff_factor: 2, max_delay: 60s}
+nodes:
+  send:
+    retry: {max_attempts: 5}
+    concurrency:
+      max: 4
+      per_tenant:
+        max: 2
+        overrides: {7f3c1e0a: 3}

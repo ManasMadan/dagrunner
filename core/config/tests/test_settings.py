@@ -8,11 +8,17 @@ import pytest
 from pydantic import ValidationError
 from pydantic_settings import BaseSettings
 
-from core.config import Settings, get_settings, load_settings
+from core.config import LlmSettings, Settings, get_settings, load_settings
 from external import ExternalSettings
+from managers.ticket_triage.settings import TriageSettings
 
 # Each process's own settings class is listed here, so `.env.example` covers it too.
-ALL_SETTINGS: tuple[type[BaseSettings], ...] = (Settings, ExternalSettings)
+ALL_SETTINGS: tuple[type[BaseSettings], ...] = (
+    Settings,
+    LlmSettings,
+    ExternalSettings,
+    TriageSettings,
+)
 
 ENV_EXAMPLE = Path(__file__).parents[3] / ".env.example"
 # A setting line in `.env.example`, either set (`KEY=value`) or left at its code default (`# KEY=`).
@@ -63,9 +69,6 @@ def test_defaults(settings: SettingsBuilder) -> None:
         "pool": "1c0.5m",
         "managers_package": "managers",
         "workflows_dir": Path("workflows"),
-        "llm_mode": "mock",
-        "llm_model": "",
-        "mock_llm_delay_s": 0.0,
         "heartbeat_interval_s": 5.0,
         "heartbeat_timeout_s": 30.0,
         "cancel_grace_s": 5.0,
@@ -197,10 +200,29 @@ def test_the_backoff_factor_never_shrinks_the_delay(settings: SettingsBuilder) -
     assert settings(default_retry_backoff_factor=1).default_retry_backoff_factor == 1.0
 
 
-def test_the_mock_delay_may_be_zero_but_not_negative(settings: SettingsBuilder) -> None:
-    assert settings(mock_llm_delay_s=0).mock_llm_delay_s == 0.0
+def llm_settings(monkeypatch: pytest.MonkeyPatch, **values: str) -> LlmSettings:
+    """Build `LlmSettings` after putting `values` in the environment as upper-case env vars."""
+    for name, value in values.items():
+        monkeypatch.setenv(name.upper(), value)
+    return build(LlmSettings)
+
+
+def test_the_llm_settings_default_to_the_mock_and_need_no_urls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("DATABASE_URL")
+    monkeypatch.delenv("RABBITMQ_URL")
+    assert llm_settings(monkeypatch).model_dump() == {
+        "llm_mode": "mock",
+        "llm_model": "",
+        "mock_llm_delay_s": 0.0,
+    }
+
+
+def test_the_mock_delay_may_be_zero_but_not_negative(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert llm_settings(monkeypatch, mock_llm_delay_s="0").mock_llm_delay_s == 0.0
     with pytest.raises(ValidationError, match="mock_llm_delay_s"):
-        settings(mock_llm_delay_s=-1)
+        llm_settings(monkeypatch, mock_llm_delay_s="-1")
 
 
 @pytest.mark.parametrize("timeout_s", [5, 4])
@@ -211,10 +233,11 @@ def test_the_heartbeat_timeout_must_exceed_the_interval(
         settings(heartbeat_interval_s=5, heartbeat_timeout_s=timeout_s)
 
 
-def test_real_llm_mode_needs_a_model(settings: SettingsBuilder) -> None:
+def test_real_llm_mode_needs_a_model(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValidationError, match="LLM_MODEL"):
-        settings(llm_mode="real")
-    assert settings(llm_mode="real", llm_model="provider:model").llm_model == "provider:model"
+        llm_settings(monkeypatch, llm_mode="real")
+    real = llm_settings(monkeypatch, llm_mode="real", llm_model="provider:model")
+    assert real.llm_model == "provider:model"
 
 
 def test_an_unknown_log_level_is_rejected(settings: SettingsBuilder) -> None:

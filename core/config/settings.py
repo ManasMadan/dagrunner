@@ -5,7 +5,7 @@ import re
 import socket
 from functools import cache
 from pathlib import Path
-from typing import Literal, Self
+from typing import Self
 from uuid import uuid4
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -38,9 +38,6 @@ class Settings(BaseSettings):
     worker_id: str = Field(default_factory=_default_worker_id)
     managers_package: str = "managers"
     workflows_dir: Path = Path("workflows")
-    llm_mode: Literal["mock", "real"] = "mock"
-    llm_model: str = ""
-    mock_llm_delay_s: float = Field(default=0.0, ge=0)
     heartbeat_interval_s: float = Field(default=5.0, gt=0)
     heartbeat_timeout_s: float = Field(default=30.0, gt=0)
     cancel_grace_s: float = Field(default=5.0, gt=0)
@@ -88,13 +85,6 @@ class Settings(BaseSettings):
         """A worker must get several heartbeats in before it can be presumed dead."""
         if self.heartbeat_timeout_s <= self.heartbeat_interval_s:
             raise ValueError("heartbeat_timeout_s must be longer than heartbeat_interval_s")
-        return self
-
-    @model_validator(mode="after")
-    def _check_llm_model(self) -> Self:
-        """Real mode has nothing to call without a model."""
-        if self.llm_mode == "real" and not self.llm_model:
-            raise ValueError("LLM_MODE=real needs LLM_MODEL, as provider:model")
         return self
 
     @property
