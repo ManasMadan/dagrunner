@@ -51,4 +51,7 @@ test-integration:
 coverage:
 	uv run pytest -m "" --cov --cov-report=term-missing
 
-.PHONY: setup doctor up down logs ps format lint check-types test test-integration coverage
+state-docs:
+	uv run python -m scripts.state_docs
+
+.PHONY: setup doctor up down logs ps format lint check-types test test-integration coverage state-docs
