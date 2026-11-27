@@ -46,6 +46,10 @@ DTO_EXEMPT = {
     PurePosixPath("modules/runs/dto/segment_outcome_dto.py"): (
         "type aliases naming the unions of the outcome DTOs, which are dataclasses themselves"
     ),
+    PurePosixPath("modules/graph/dto/approval_decision_dto.py"): (
+        "ApprovalDecision is a TypedDict: it is the response schema LangGraph checks a resume "
+        "value against, and managers read it as the dict a decision arrives as"
+    ),
 }
 # File names that may repeat: package files, entry points and each errors folder's base.
 SHARED_NAMES = frozenset({"__init__.py", "main.py", "base_error.py"})

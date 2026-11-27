@@ -1,8 +1,41 @@
 # modules/graph
 
-This module is where the platform meets LangGraph. It will hold the functions a node calls
-(`request_approval`, `report_progress`, `run_context`), the checkpointer setup and the local
-runner.
+This module is where the platform meets LangGraph. It holds the functions a node calls, the
+checkpointer setup and the local runner. Everything that imports LangGraph is imported by its
+file path; `modules.graph` itself re-exports only the DTOs, `ProgressSink` and the errors.
+
+A node calls three helpers, each in its own file under `services/`:
+
+- `request_approval(payload)` checks the payload is a JSON object, pauses the run with
+  LangGraph's `interrupt`, and returns the `ApprovalDecision` it is resumed with. Only an
+  approval ever comes back: a reject ends the run at the platform, and anything else raises
+  `InvalidDecision`.
+- `report_progress(done, total, note=None)` hands a `Progress` for the running node to the
+  segment's `ProgressSink`, refusing numbers that describe no progress (`InvalidProgress`).
+- `run_context()` returns a `RunContext`: run ID, tenant ID, workflow, node, attempt and a
+  logger that names them, with `idempotency_key` (`"{run_id}:{node}"`, the same on every
+  attempt) and `fault_point(name)`, which ends the process with exit code 70 when `FAULTS`
+  lists `"<workflow>.<node>:<name>@<attempt>"`.
+
+They find the segment through `segment_bound(binding)`, which sets a `SegmentBinding` in a
+context variable for the block. LangGraph copies the caller's context into the threads it
+runs nodes and tasks on, so every node and task of the stream sees it, and a nested binding
+gives way to the outer one when its block ends. Outside a binding, or outside a node, every
+helper raises `NotInSegment`. The node's name comes from LangGraph's
+`checkpoint_ns`, whose first part names the node both in the node and in a task it calls.
+
+`open_checkpointer(psycopg_url)` opens LangGraph's `PostgresSaver` on its own connection, and
+`setup_checkpoint_tables(psycopg_url)` creates its tables; running it again changes nothing.
+
+`run_locally(build, graph_input, decision)` runs a whole graph with LangGraph's in-memory
+saver and no broker or database, for a manager's `__main__`. It stops at a pause and returns
+`awaiting_approval` with the payload when no decision is given, returns `rejected` without
+resuming on reject, as the platform does, and resumes as `local` on approve. Pauses in two
+nodes of one step raise `ParallelApprovals`, since one decision cannot answer both. Progress reports
+go to the log there.
+
+The extension point is `ProgressSink`: the segment runner implements it to write progress
+to the run row.
 
 `shape_of(graph)` (`services/shape_of.py`) is where a workflow builder's result is
 recognised. It takes an uncompiled `StateGraph`, compiles it without a checkpointer, and reads
