@@ -54,6 +54,7 @@ class Settings(BaseSettings):
     faults: str = ""
     health_file: Path | None = None
     otel_exporter_otlp_endpoint: str | None = None
+    otel_export_timeout_s: float = Field(default=1.0, gt=0)
     service_name: str = "dagrunner"
     log_level: LogLevel = "INFO"
 

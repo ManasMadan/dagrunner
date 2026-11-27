@@ -28,8 +28,9 @@ it runs in. With Anthropic, structured output goes through a tool call, and `cla
 does not take a forced `tool_choice`, so the model may answer without calling the tool and the
 reply then fails to parse.
 
-`UsageLogger` is a LangChain callback. When a call ends it writes an `llm_usage` line with
-`model`, `input_tokens` and `output_tokens`. It takes the run ID and node from the bound log
+`UsageLogger` is a LangChain callback, built on the telemetry module's `Metrics`. When a call
+ends it writes an `llm_usage` line with `model`, `input_tokens` and `output_tokens`, and counts
+the call and its tokens on `dagrunner.llm.calls` and `dagrunner.llm.tokens`. It takes the run ID and node from the bound log
 context rather than as arguments, so the worker binds them once per node.
 
 | Name | Where |

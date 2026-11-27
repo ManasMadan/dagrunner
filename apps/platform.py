@@ -36,6 +36,9 @@ from modules.runs import (
 )
 from modules.runs.runs_module import build_transitioner
 from modules.schedules import FireSchedules
+from modules.telemetry.services.build_metrics import build_metrics
+from modules.telemetry.services.metrics_listener import MetricsListener
+from modules.telemetry.services.trace_context import new_root_traceparent
 from modules.workers import ReapDeadWorkers
 from modules.workflows import load_pools
 
@@ -51,6 +54,7 @@ class Platform:
     client: RabbitClient
     producer: RabbitProducer
     transitioner: Transitioner
+    creator: RunCreator
     submit: SubmitRun
     admit: AdmitRuns
     dispatch: DispatchRuns
@@ -78,7 +82,9 @@ def build_platform(settings: Settings, clock: Clock | None = None) -> Platform:
     The clock is the system's unless a test passes its own, so tests and processes are wired
     by the same code. The pools republishing watches are read from `pools.yaml` in the
     settings' workflows folder. A module below calls one above (`admit`, `dispatch`) through the
-    callable it is handed here.
+    callable it is handed here, and hears telemetry only through the listeners and the
+    `new_traceparent` source handed in here. The metrics are built on the process's meter
+    provider, which `setup_telemetry` sets when the process has an endpoint.
     """
     now = SystemClock() if clock is None else clock
     engine = create_engine_for(settings.database_url.get_secret_value())
@@ -86,7 +92,9 @@ def build_platform(settings: Settings, clock: Clock | None = None) -> Platform:
     client = RabbitClient(settings.rabbitmq_url.get_secret_value())
     producer = RabbitProducer(client)
     retry_policy = ExponentialBackoff(random.random)
-    transitioner = build_transitioner(now)
+    metrics_listener = MetricsListener(build_metrics())
+    transitioner = build_transitioner(now, [metrics_listener])
+    creator = RunCreator(now, [metrics_listener], new_root_traceparent)
     dispatch = build_dispatch_runs(uow_factory, transitioner, producer, PoolRouter(), now)
     admit = build_admit_runs(uow_factory, transitioner, dispatch.execute)
     complete = CompleteSegment(
@@ -107,7 +115,8 @@ def build_platform(settings: Settings, clock: Clock | None = None) -> Platform:
         client=client,
         producer=producer,
         transitioner=transitioner,
-        submit=SubmitRun(uow_factory, RunCreator(now), admit.execute),
+        creator=creator,
+        submit=SubmitRun(uow_factory, creator, admit.execute),
         admit=admit,
         dispatch=dispatch,
         claim=ClaimRun(uow_factory, transitioner, now),
@@ -116,7 +125,7 @@ def build_platform(settings: Settings, clock: Clock | None = None) -> Platform:
         decide=DecideApproval(uow_factory, transitioner, now, dispatch.execute),
         cancel=CancelRun(uow_factory, transitioner, now, admit.execute),
         replay=ReplayRun(uow_factory, transitioner, dispatch.execute),
-        fire_schedules=FireSchedules(uow_factory, RunCreator(now), now, admit.execute),
+        fire_schedules=FireSchedules(uow_factory, creator, now, admit.execute),
         retry_due=RetryDueRuns(uow_factory, transitioner, now, dispatch.execute),
         reap=ReapDeadWorkers(uow_factory, now, settings.heartbeat_timeout_s, complete),
         republish=RepublishDispatched(

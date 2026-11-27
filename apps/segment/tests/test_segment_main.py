@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from pydantic import TypeAdapter
 
 from core.types import RunId
 from modules.runs import Finished
@@ -17,10 +18,13 @@ from modules.workers.services.parent_watch import ORPHAN_EXIT_CODE
 from modules.workers.services.segment_report_file import read_report
 from modules.workers.tests.segments import UowFactory, claimed, current, register, steps, take_over
 from modules.workflows import discover_workflows
+from tests.support.collector import Collector
 
 pytestmark = pytest.mark.integration
 
 CHILD_TIMEOUT_S = 30.0
+TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+LINE = TypeAdapter(dict[str, object])
 ORPHAN_GONE_S = 3.0
 # Starts the segment process as its parent, writes its PID to a file, and waits to be killed.
 WRAPPER = """
@@ -57,6 +61,8 @@ def child_env(db_url: str, faults: str = "") -> dict[str, str]:
         "RABBITMQ_URL": "amqp://guest:guest@localhost:5672/%2F",
         "MANAGERS_PACKAGE": "tests.support.managers",
         "FAULTS": faults,
+        # A developer's `.env` may name a collector; these children export nowhere.
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "",
     }
 
 
@@ -86,6 +92,54 @@ def test_main_writes_the_report_file(db_url: str, uow_factory: UowFactory, tmp_p
     report_file = tmp_path / "report.json"
     assert run_segment(db_url, segment_args(run.id, report_file)) == 0
     assert read_report(report_file) == Finished({"ran": ["a", "b", "c"]})
+
+
+def test_the_child_logs_in_the_trace_its_worker_handed_it(
+    db_url: str, uow_factory: UowFactory, tmp_path: Path
+) -> None:
+    """With `TRACEPARENT` set, every line the child writes while the graph runs names that trace.
+
+    No endpoint is set, so nothing is exported; the context still reaches the log lines.
+    """
+    run = claimed(uow_factory, register(uow_factory, "chatty"), {"ran": []})
+    args = segment_args(run.id, tmp_path / "report.json")
+    done = subprocess.run(
+        [sys.executable, "-m", "apps.segment.main", *args, "--parent-pid", str(os.getpid())],
+        env=child_env(db_url) | {"TRACEPARENT": TRACEPARENT},
+        timeout=CHILD_TIMEOUT_S,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    lines = [LINE.validate_json(line) for line in done.stdout.splitlines()]
+    in_graph = [line for line in lines if "node" in line]
+    assert in_graph
+    assert {line["trace_id"] for line in in_graph} == {TRACEPARENT.split("-")[1]}
+
+
+def test_with_an_endpoint_the_child_runs_instrumented_and_exports_as_it_exits(
+    db_url: str, uow_factory: UowFactory, tmp_path: Path, collector: Collector
+) -> None:
+    """psycopg instrumented under SQLAlchemy and the checkpointer, and the spans flushed at exit."""
+    run = claimed(uow_factory, register(uow_factory, "linear"), {"ran": []})
+    report_file = tmp_path / "report.json"
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "apps.segment.main",
+            *segment_args(run.id, report_file),
+            "--parent-pid",
+            str(os.getpid()),
+        ],
+        env=child_env(db_url)
+        | {"TRACEPARENT": TRACEPARENT, "OTEL_EXPORTER_OTLP_ENDPOINT": collector.url},
+        timeout=CHILD_TIMEOUT_S,
+        check=False,
+    )
+    assert done.returncode == 0
+    assert read_report(report_file) == Finished({"ran": ["a", "b", "c"]})
+    assert {"/v1/traces", "/v1/metrics", "/v1/logs"} <= collector.paths
 
 
 def test_a_child_that_finds_the_run_taken_writes_no_report(

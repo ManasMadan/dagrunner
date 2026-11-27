@@ -24,6 +24,11 @@ from core.logging import bind_context, configure_logging, setup_logger
 from core.types import RunId
 from modules.graph.services.checkpointer import open_checkpointer
 from modules.retry import DefaultErrorClassifier
+from modules.telemetry.services.build_metrics import build_metrics
+from modules.telemetry.services.log_processors import log_processors
+from modules.telemetry.services.node_tracer import NodeTracer
+from modules.telemetry.services.setup_telemetry import setup_telemetry
+from modules.telemetry.services.trace_context import continue_trace
 from modules.workers.services.parent_watch import watch_parent
 from modules.workers.services.segment_report_file import write_report
 from modules.workers.services.segment_runner import SegmentRunner
@@ -61,20 +66,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     # one, where only `os._exit` ends it.
     watch_parent(args.parent_pid, os._exit)
     settings = get_settings()
-    configure_logging(settings.log_level)
+    exporting = setup_telemetry(
+        f"{settings.service_name}-segment",
+        settings.otel_exporter_otlp_endpoint,
+        settings.otel_export_timeout_s,
+    )
+    configure_logging(settings.log_level, log_processors(exporting=exporting))
     bind_context(run_id=str(args.run_id), segment=args.segment)
     for error in discover_workflows(settings.managers_package):
         logger.warning("manager_not_loaded", module=error.module, error=error.message)
     engine = create_engine_for(settings.database_url.get_secret_value())
+    clock = SystemClock()
+    # The worker hands over its `segment` span's context; every span and line here joins it.
     try:
-        with open_checkpointer(settings.psycopg_url) as saver:
+        with (
+            continue_trace(os.environ.get("TRACEPARENT")),
+            open_checkpointer(settings.psycopg_url) as saver,
+        ):
             runner = SegmentRunner(
                 make_uow_factory(engine),
                 saver,
                 DefaultErrorClassifier(),
-                SystemClock(),
+                clock,
                 settings.fault_set,
                 os._exit,
+                NodeTracer(build_metrics(), clock),
             )
             report = runner.run(RunId(args.run_id), args.segment, args.pool)
     finally:

@@ -20,6 +20,8 @@ from apps.platform import build_platform
 from core.config.settings import get_settings
 from core.logging import configure_logging
 from core.process import ShutdownFlag, install_sigterm_handler
+from modules.telemetry.services.log_processors import log_processors
+from modules.telemetry.services.setup_telemetry import setup_telemetry
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
@@ -43,7 +45,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     # so the platform below is closed and the process exits 0 instead of dying by the signal.
     install_sigterm_handler(ShutdownFlag())
     settings = get_settings()
-    configure_logging(settings.log_level)
+    # Before the platform and the app: psycopg is instrumented before the first connection, and
+    # FastAPI traces its requests on the provider installed here.
+    exporting = setup_telemetry(
+        f"{settings.service_name}-api",
+        settings.otel_exporter_otlp_endpoint,
+        settings.otel_export_timeout_s,
+    )
+    configure_logging(settings.log_level, log_processors(exporting=exporting))
     platform = build_platform(settings)
     try:
         uvicorn.run(create_app(platform), host=args.host, port=args.port)

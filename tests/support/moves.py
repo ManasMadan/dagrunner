@@ -5,6 +5,7 @@ from core.types import TenantId
 from modules.runs import Run, RunCreator, RunEvent, RunUpdate
 from tests.support.builders import new_run
 from tests.support.platform import fake_clock
+from tests.support.run_states import detail_for
 
 
 def queue_run(
@@ -37,7 +38,7 @@ def fire(platform: Platform, run: Run, event: RunEvent, update: RunUpdate | None
         now = uow.runs.get(run.id)
         if now is None:
             raise LookupError(run.id)
-        moved = platform.transitioner.fire(uow, now, event, update)
+        moved = platform.transitioner.fire(uow, now, event, update, detail=detail_for(event))
         if moved is None:
             raise LookupError(run.id)
         uow.commit()

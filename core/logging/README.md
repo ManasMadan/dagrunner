@@ -10,6 +10,10 @@ it does, the level is `INFO`. A logger made at import follows that later call, b
 structlog for a fresh logger each time it logs. For the same reason it writes to whatever
 `sys.stdout` is at that moment, so a redirected or captured stdout sees every line.
 
+`configure_logging(level, extra_processors)` also takes structlog processors to run on every
+line just before it is rendered. That is how a process adds the trace and span IDs and hands
+its lines to the log exporter from `modules/telemetry`, without this package importing it.
+
 `bind_context(run_id=..., tenant_id=..., node=...)` adds fields to every line logged after it in
 the current context, and `clear_context()` drops them. The fields are held in context variables,
 so where they reach depends on how the context travels:

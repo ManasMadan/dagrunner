@@ -12,6 +12,7 @@ from modules.runs.routers.approvals_router import approvals_router
 from modules.runs.routers.dead_letters_router import dead_letters_router
 from modules.runs.routers.runs_router import runs_router
 from modules.runs.routers.state_machines_router import state_machines_router
+from modules.telemetry.services.trace_context import current_traceparent
 from modules.workflows.routers.workflows_router import workflows_router
 
 DESCRIPTION = """\
@@ -33,6 +34,7 @@ def build_app(platform: Callable[[], Platform]) -> FastAPI:
             lambda: platform().cancel,
             lambda: platform().replay,
             lambda: platform().queries,
+            current_traceparent,
         )
     )
     app.include_router(approvals_router(lambda: platform().decide))

@@ -2,7 +2,8 @@
 
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -39,6 +40,8 @@ from tests.support.fakes import FakeClock
 
 START = datetime(2026, 11, 27, 9, 0, tzinfo=UTC)
 TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+# The context of the worker's `segment` span, which the child continues.
+SEGMENT_TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01"
 RUN = build_run(
     state=RunState.RUNNING, segment=1, pool="1c0.5m", workflow_name="wf", traceparent=TRACEPARENT
 )
@@ -81,6 +84,7 @@ class World:
     outcomes: list[SegmentOutcome] = field(default_factory=list[SegmentOutcome])
     keepalives: int = 0
     started: bool = False
+    spans: list[str] = field(default_factory=list[str])
     sleep: Callable[[float], None] = lambda _s: None
 
     def elapsed_s(self) -> float:
@@ -131,7 +135,12 @@ class FakeLauncher:
         self, run_id: RunId, segment: int, pool: str, report_file: Path, traceparent: str | None
     ) -> ChildProcess:
         """Record the start and leave the report."""
-        assert (run_id, segment, pool, traceparent) == (RUN.id, RUN.segment, RUN.pool, TRACEPARENT)
+        assert (run_id, segment, pool, traceparent) == (
+            RUN.id,
+            RUN.segment,
+            RUN.pool,
+            SEGMENT_TRACEPARENT,
+        )
         assert report_file.parent.is_dir()
         self._world.calls.append("start")
         self._world.started = True
@@ -140,6 +149,20 @@ class FakeLauncher:
         elif self._world.script.report is not None:
             write_report(report_file, self._world.script.report)
         return FakeChild(self._world)
+
+
+def segment_span(world: World) -> Callable[[str | None], AbstractContextManager[str | None]]:
+    """A stand-in for the `segment` span: it notes when it opens and closes, and its context."""
+
+    @contextmanager
+    def scope(traceparent: str | None) -> Generator[str | None]:
+        world.spans.append(f"open {traceparent}")
+        try:
+            yield SEGMENT_TRACEPARENT
+        finally:
+            world.spans.append(f"close after {world.calls[-1]}")
+
+    return scope
 
 
 class FakeConsumer:
@@ -274,6 +297,7 @@ def make(tmp_path: Path, script: Script, deliveries: list[Delivery] | None = Non
         shutdown,
         oom_kills,
         HealthFile(health),
+        segment_span(world),
     )
     return Harness(world, worker, shutdown, health)
 
@@ -297,6 +321,12 @@ def test_a_normal_segment_is_recorded_and_then_acked(worker: Harness) -> None:
     assert worker.calls == ["claim", "start", "complete:Finished", "ack"]
     assert worker.world.outcomes == [REPORT]
     assert structlog.contextvars.get_contextvars() == {}
+
+
+def test_the_segment_runs_in_its_span_and_the_child_continues_it(worker: Harness) -> None:
+    """The span continues the run's trace and closes once the outcome is recorded."""
+    worker.handle(DELIVERY)
+    assert worker.world.spans == [f"open {TRACEPARENT}", "close after complete:Finished"]
 
 
 def test_it_heartbeats_every_interval_and_keeps_the_connection_alive_every_second(
@@ -479,6 +509,7 @@ def test_a_worker_without_a_health_file_runs_too(tmp_path: Path) -> None:
         harness.shutdown,
         lambda: 0,
         None,
+        segment_span(world),
     )
     worker.handle(DELIVERY)
     assert world.calls == ["claim", "start", "complete:Finished", "ack"]

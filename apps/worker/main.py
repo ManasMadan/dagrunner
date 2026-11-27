@@ -8,6 +8,7 @@ hands the run it holds back and stops the loop.
 import os
 import sys
 import time
+from functools import partial
 from pathlib import Path
 
 from apps.platform import build_platform
@@ -17,6 +18,9 @@ from core.broker.rabbit_consumer import RabbitConsumer
 from core.config.settings import get_settings
 from core.logging import bind_context, configure_logging, setup_logger
 from core.process import HealthFile, ShutdownFlag, install_sigterm_handler
+from modules.telemetry.services.log_processors import log_processors
+from modules.telemetry.services.setup_telemetry import setup_telemetry
+from modules.telemetry.services.trace_context import span_in_trace
 from modules.workers import WorkerTimings
 from modules.workers.services.read_oom_kills import read_oom_kills
 from modules.workers.services.run_worker import RunWorker
@@ -34,7 +38,13 @@ def main() -> int:
     shutdown = ShutdownFlag()
     install_sigterm_handler(shutdown)
     settings = get_settings()
-    configure_logging(settings.log_level)
+    # Before the platform, so psycopg is instrumented before the first connection.
+    exporting = setup_telemetry(
+        f"{settings.service_name}-worker",
+        settings.otel_exporter_otlp_endpoint,
+        settings.otel_export_timeout_s,
+    )
+    configure_logging(settings.log_level, log_processors(exporting=exporting))
     bind_context(worker_id=settings.worker_id, pool=settings.pool)
     platform = build_platform(settings)
     # The consumer and the producer each own a connection, so closing one never closes the other.
@@ -57,6 +67,7 @@ def main() -> int:
         shutdown,
         lambda: read_oom_kills(MEMORY_EVENTS),
         None if settings.health_file is None else HealthFile(settings.health_file),
+        partial(span_in_trace, "segment"),
     )
     logger.info("worker_started")
     try:

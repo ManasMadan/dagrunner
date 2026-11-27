@@ -3,6 +3,7 @@
 import signal
 import tempfile
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -81,8 +82,14 @@ class RunWorker:
         shutdown: ShutdownFlag,
         oom_kills: Callable[[], int],
         health: HealthFile | None,
+        segment_span: Callable[[str | None], AbstractContextManager[str | None]],
     ) -> None:
-        """Keep the collaborators; nothing starts until `run_forever` or `handle`."""
+        """Keep the collaborators; nothing starts until `run_forever` or `handle`.
+
+        `segment_span(run.traceparent)` wraps each segment, from the child's start to the
+        recorded outcome, and yields the trace context the child continues. The worker's app
+        wires telemetry's `span_in_trace` here, so this loop never imports telemetry.
+        """
         self._consumer = consumer
         self._claim = claim
         self._heartbeat = heartbeat
@@ -96,6 +103,7 @@ class RunWorker:
         self._shutdown = shutdown
         self._oom_kills = oom_kills
         self._health = health
+        self._segment_span = segment_span
 
     def run_forever(self) -> None:
         """Handle deliveries until a shutdown is asked for, then close the consumer.
@@ -142,22 +150,25 @@ class RunWorker:
         return None if run is None else self._run_segment(run)
 
     def _run_segment(self, run: Run) -> BrokerUnavailable | None:
-        """Start the child, supervise it to the end and record what the table says."""
+        """Run the segment inside its span, with the run's fields on every log line."""
         bind_context(
             run_id=str(run.id),
             tenant_id=str(run.tenant_id),
             workflow=run.workflow_name,
             segment=run.segment,
         )
+        with self._segment_span(run.traceparent) as traceparent:
+            return self._supervise_and_record(run, traceparent)
+
+    def _supervise_and_record(self, run: Run, traceparent: str | None) -> BrokerUnavailable | None:
+        """Start the child in `traceparent`'s trace, supervise it and record what the table says."""
         now = self._clock.now()
         # The claim stamped the heartbeat; a run can be given up as lost counting from then.
         watch = _Watch(now if run.heartbeat_at is None else run.heartbeat_at, now)
         with tempfile.TemporaryDirectory(prefix="segment-") as folder:
             report_file = Path(folder) / "report.json"
             kills_before = self._oom_kills()
-            child = self._launcher.start(
-                run.id, run.segment, self._pool, report_file, run.traceparent
-            )
+            child = self._launcher.start(run.id, run.segment, self._pool, report_file, traceparent)
             try:
                 reason, returncode = self._supervise(run, child, watch)
             except Exception:

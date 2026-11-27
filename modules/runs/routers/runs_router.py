@@ -46,8 +46,14 @@ def runs_router(
     cancel: Callable[[], CancelRun],
     replay: Callable[[], ReplayRun],
     reader: Callable[[], RunReader],
+    traceparent: Callable[[], str | None],
 ) -> APIRouter:
-    """Build the run routes. Each argument hands over an operation when a request needs it."""
+    """Build the run routes. Each argument hands over an operation when a request needs it.
+
+    `traceparent` reads the trace context of the request being served, which the submit route
+    stores on the run so the run's segments join the request's trace (spec section 16). The
+    app wires telemetry's `current_traceparent` here; this module never imports telemetry.
+    """
     router = APIRouter(tags=["runs"])
 
     @router.post(
@@ -76,7 +82,7 @@ def runs_router(
             TenantId(body.tenant_id),
             body.input,
             idempotency_key,
-            None,
+            traceparent(),
         )
         result = submit().execute(request)
         response.headers["Location"] = f"/runs/{result.run.id}"

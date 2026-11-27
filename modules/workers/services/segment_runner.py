@@ -42,6 +42,7 @@ from modules.runs import (
 from modules.workers.dto.segment_input_dto import SegmentInput
 from modules.workers.dto.stops_dto import Stops
 from modules.workers.errors import ResultNotJson
+from modules.workers.protocols.node_listener_protocol import NodeListener
 from modules.workers.services.decide_input import decide_input
 from modules.workers.services.plan_stops import plan_stops
 from modules.workflows import (
@@ -137,14 +138,19 @@ class SegmentRunner:
         clock: Clock,
         faults: frozenset[str],
         exit: Callable[[int], NoReturn],
+        nodes: NodeListener,
     ) -> None:
-        """Keep the pieces; `faults` and `exit` go to the node helpers' fault points."""
+        """Keep the pieces; `faults` and `exit` go to the node helpers' fault points.
+
+        `nodes` hears each node start and finish; the child wires telemetry's node spans here.
+        """
         self._uow_factory = uow_factory
         self._saver = saver
         self._classifier = classifier
         self._clock = clock
         self._faults = faults
         self._exit = exit
+        self._nodes = nodes
 
     def run(self, run_id: RunId, segment: int, pool: str) -> SegmentReport | None:
         """Run the graph of `run_id` on `pool` until it ends, pauses, stops or fails.
@@ -162,7 +168,7 @@ class SegmentRunner:
             return None
         run, snapshot = loaded
         bind_context(tenant_id=run.tenant_id, workflow=run.workflow_name)
-        tracker = _Tracker(run, pool, self._clock)
+        tracker = _Tracker(run, pool, self._clock, self._nodes)
         try:
             prepared = self._prepare(run, snapshot, pool)
         except Exception as exc:
@@ -240,6 +246,7 @@ class SegmentRunner:
                     return None
         finally:
             events.close()
+            self._nodes.close()
         sink.raise_failure()
         return _Ended.ENDED
 
@@ -275,11 +282,12 @@ class SegmentRunner:
 class _Tracker:
     """Follows which of the graph's nodes are running, and their attempts, through the stream."""
 
-    def __init__(self, run: Run, pool: str, clock: Clock) -> None:
+    def __init__(self, run: Run, pool: str, clock: Clock, nodes: NodeListener) -> None:
         """Start with no node running and the run's failed attempts so far."""
         self.run = run
         self._pool = pool
         self._clock = clock
+        self._nodes = nodes
         self._running: dict[str, datetime] = {}
         self._attempts = dict(run.node_attempts)
 
@@ -288,13 +296,18 @@ class _Tracker:
 
         A task called inside a node has its own events; its name is not a node, so it is
         skipped. A failed node's finish needs no write: its exception follows from the stream.
+        The node listener hears every start and finish, a failed one too.
         """
         name = event["name"]
         if name not in snapshot.nodes:
             return None
         if "result" not in event:
-            return self._started(name)
-        if event.get("error") is not None:
+            write = self._started(name)
+            self._nodes.node_started(self.run, name)
+            return write
+        failed = event.get("error") is not None
+        self._nodes.node_finished(self.run, name, failed=failed)
+        if failed:
             return None
         return self._finished(name, paused=bool(event.get("interrupts")))
 

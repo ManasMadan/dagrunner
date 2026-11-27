@@ -20,7 +20,16 @@ from core.logging import clear_context, setup_logger
 from core.types import JsonObject, RunId
 from modules.graph.services.checkpointer import open_checkpointer
 from modules.retry import DefaultErrorClassifier
-from modules.runs import Finished, NodeFailed, Paused, Progress, SegmentReport, StepOutcome, Stopped
+from modules.runs import (
+    Finished,
+    NodeFailed,
+    Paused,
+    Progress,
+    Run,
+    SegmentReport,
+    StepOutcome,
+    Stopped,
+)
 from modules.workers.services.segment_runner import SegmentRunner
 from modules.workers.tests.segments import (
     UowFactory,
@@ -53,13 +62,41 @@ def fresh_log_context() -> Iterator[None]:
     clear_context()
 
 
+class RecordingNodes:
+    """Notes what the runner tells its node listener, in order."""
+
+    def __init__(self) -> None:
+        """Start with nothing heard."""
+        self.heard: list[str] = []
+
+    def node_started(self, run: Run, node: str) -> None:
+        """Note the start."""
+        self.heard.append(f"start {node}")
+
+    def node_finished(self, run: Run, node: str, *, failed: bool) -> None:
+        """Note the finish, and whether it failed."""
+        self.heard.append(f"{'fail' if failed else 'finish'} {node}")
+
+    def close(self) -> None:
+        """Note the end of the segment."""
+        self.heard.append("close")
+
+
 @pytest.fixture
-def runner(db_url: str, uow_factory: UowFactory, clock: FakeClock) -> Iterator[SegmentRunner]:
+def nodes() -> RecordingNodes:
+    """The runner's node listener."""
+    return RecordingNodes()
+
+
+@pytest.fixture
+def runner(
+    db_url: str, uow_factory: UowFactory, clock: FakeClock, nodes: RecordingNodes
+) -> Iterator[SegmentRunner]:
     """A runner on the test's database, with the sample workflows imported."""
     discover_workflows("tests.support.managers")
     with open_checkpointer(db_url) as saver:
         yield SegmentRunner(
-            uow_factory, saver, DefaultErrorClassifier(), clock, frozenset(), sys.exit
+            uow_factory, saver, DefaultErrorClassifier(), clock, frozenset(), sys.exit, nodes
         )
 
 
@@ -80,6 +117,32 @@ def test_runs_to_the_end(runner: SegmentRunner, uow_factory: UowFactory) -> None
     ]
     assert {(s.pool, s.worker_id) for s in steps(uow_factory, run.id)} == {("1c0.5m", "worker-1")}
     assert current(uow_factory, run.id).current_nodes == ()
+
+
+def test_the_node_listener_hears_each_node_start_and_finish(
+    runner: SegmentRunner, uow_factory: UowFactory, nodes: RecordingNodes
+) -> None:
+    """Each node starts and finishes in order, and the segment's end closes the listener."""
+    run = claimed(uow_factory, register(uow_factory, "linear"), START)
+    runner.run(run.id, 1, "1c0.5m")
+    assert nodes.heard == [
+        "start a",
+        "finish a",
+        "start b",
+        "finish b",
+        "start c",
+        "finish c",
+        "close",
+    ]
+
+
+def test_the_node_listener_hears_a_node_fail(
+    runner: SegmentRunner, uow_factory: UowFactory, nodes: RecordingNodes
+) -> None:
+    """A node that raises is finished as failed before the segment ends."""
+    run = claimed(uow_factory, register(uow_factory, "flaky"), START)
+    runner.run(run.id, 1, "1c0.5m")
+    assert nodes.heard == ["start a", "finish a", "start shaky", "fail shaky", "close"]
 
 
 def test_stops_before_a_node_of_another_pool_and_the_other_pool_carries_on(
@@ -377,7 +440,13 @@ def test_a_failure_while_tracking_a_node_is_raised_not_reported(
     run = claimed(uow_factory, register(uow_factory, "linear"), START)
     with open_checkpointer(db_url) as saver:
         broken = SegmentRunner(
-            uow_factory, saver, DefaultErrorClassifier(), BrokenClock(), frozenset(), sys.exit
+            uow_factory,
+            saver,
+            DefaultErrorClassifier(),
+            BrokenClock(),
+            frozenset(),
+            sys.exit,
+            RecordingNodes(),
         )
         with pytest.raises(ClockStopped):
             broken.run(run.id, 1, "1c0.5m")

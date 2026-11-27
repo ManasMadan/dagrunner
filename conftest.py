@@ -11,6 +11,12 @@ from urllib.parse import quote
 import pytest
 from alembic import command
 from langgraph.checkpoint.postgres import PostgresSaver
+from opentelemetry import trace
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from psycopg import sql
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.rabbitmq import RabbitMqContainer
@@ -18,6 +24,9 @@ from testcontainers.community.rabbitmq import RabbitMqContainer
 from apps.platform import Platform
 from apps.postgres_unit_of_work import PostgresUnitOfWork, make_uow_factory
 from core.database.engine import create_engine_for
+from modules.telemetry import Metrics
+from modules.telemetry.services.build_metrics import build_metrics
+from tests.support.collector import Collector, run_collector
 from tests.support.database import admin, alembic_config, database_name, with_database
 from tests.support.fakes import FakeClock
 from tests.support.platform import start_platform
@@ -151,6 +160,47 @@ def uow_factory(db_url: str) -> Iterator[Callable[[], PostgresUnitOfWork]]:
 def clock() -> FakeClock:
     """A clock that only moves when the test moves it."""
     return FakeClock(datetime(2026, 11, 27, 9, 0, tzinfo=UTC))
+
+
+@pytest.fixture(scope="session")
+def span_exporter() -> InMemorySpanExporter:
+    """Install, once, a tracer provider that keeps every finished span in memory.
+
+    OpenTelemetry lets a process set its tracer provider only once, so the whole session
+    shares this one and `spans` clears it around each test.
+    """
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    trace.set_tracer_provider(provider)
+    return exporter
+
+
+@pytest.fixture
+def spans(span_exporter: InMemorySpanExporter) -> Iterator[InMemorySpanExporter]:
+    """The in-memory span exporter, holding only the spans this test finished."""
+    span_exporter.clear()
+    yield span_exporter
+    span_exporter.clear()
+
+
+@pytest.fixture
+def collector() -> Iterator[Collector]:
+    """A stand-in OTLP/HTTP collector on loopback, for a child process to export to."""
+    with run_collector() as running:
+        yield running
+
+
+@pytest.fixture
+def reader() -> InMemoryMetricReader:
+    """An in-memory metric reader, for the `metrics` this test records on."""
+    return InMemoryMetricReader()
+
+
+@pytest.fixture
+def metrics(reader: InMemoryMetricReader) -> Metrics:
+    """The platform's instruments on a meter provider of this test's own, read by `reader`."""
+    return build_metrics(MeterProvider(metric_readers=[reader]))
 
 
 @pytest.fixture

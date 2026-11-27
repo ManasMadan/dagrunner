@@ -68,6 +68,8 @@ def workers(platform: Platform, folder: Path, *pools: str) -> Generator[None]:
             "MANAGERS_PACKAGE": SAMPLE_MANAGERS,
             "FAULTS": "",
             "HEALTH_FILE": str(health),
+            # A developer's `.env` may name a collector; these workers export nowhere.
+            "OTEL_EXPORTER_OTLP_ENDPOINT": "",
         }
         process = subprocess.Popen([sys.executable, "-m", "apps.worker.main"], env=env)
         started.append((process, health))

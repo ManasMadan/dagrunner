@@ -20,6 +20,14 @@ from tests.support.fakes import FakeClock
 
 type Factory = Callable[[], PostgresUnitOfWork]
 
+# What `ClaimRun` puts in a claim's detail; the metrics listener reads the queue wait from it.
+CLAIM_DETAIL: JsonObject = {"worker_id": "w1", "queue_wait_s": 0.0}
+
+
+def detail_for(event: RunEvent) -> JsonObject | None:
+    """The detail the platform fires `event` with, where a listener depends on it."""
+    return CLAIM_DETAIL if event is RunEvent.CLAIM else None
+
 
 class RunStates:
     """Makes runs and walks them through the run machine on a real database."""
@@ -41,7 +49,7 @@ class RunStates:
     def fire(self, run: Run, event: RunEvent, update: RunUpdate | None = None) -> Run:
         """Fire `event` on `run` and commit; the event must go through."""
         with self._uow_factory() as uow:
-            moved = self._transitioner.fire(uow, run, event, update)
+            moved = self._transitioner.fire(uow, run, event, update, detail=detail_for(event))
             uow.commit()
         assert moved is not None
         return moved

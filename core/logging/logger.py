@@ -1,9 +1,11 @@
 """JSON logging to stdout, one event per line, with run IDs bound once per context."""
 
 import sys
+from collections.abc import Sequence
 from typing import Literal, Self
 
 import structlog
+from structlog.typing import Processor
 
 from core.logging.protocols.logger_protocol import Logger
 
@@ -20,8 +22,11 @@ class _NamedPrintLogger(structlog.PrintLogger):
         self.name = name
 
 
-def configure_logging(level: LogLevel = "INFO") -> None:
+def configure_logging(level: LogLevel = "INFO", extra_processors: Sequence[Processor] = ()) -> None:
     """Set the JSON format and the lowest level written; a process calls it once at start.
+
+    `extra_processors` run on every line just before it is rendered. A process passes the
+    telemetry ones (trace IDs, log export) here, so this package never imports telemetry.
 
     The import of this module calls it with the default, so logging works before a process
     gets to it. Loggers are built at each call rather than cached, which means a logger made at
@@ -34,6 +39,7 @@ def configure_logging(level: LogLevel = "INFO") -> None:
             structlog.processors.add_log_level,
             structlog.processors.TimeStamper(fmt="iso", utc=True),
             structlog.processors.dict_tracebacks,
+            *extra_processors,
             structlog.processors.JSONRenderer(),
         ],
         wrapper_class=structlog.make_filtering_bound_logger(level),

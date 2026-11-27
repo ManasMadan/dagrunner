@@ -97,6 +97,8 @@ def test_the_scheduler_process_dispatches_a_due_retry_and_stops_on_sigterm(
         "WORKFLOWS_DIR": str(settings.workflows_dir),
         "FAULTS": "",
         "HEALTH_FILE": str(health),
+        # A developer's `.env` may name a collector; this scheduler exports nowhere.
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "",
     }
     process = subprocess.Popen([sys.executable, "-m", "apps.scheduler.main"], env=env, cwd=ROOT)
     try:

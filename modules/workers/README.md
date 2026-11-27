@@ -34,6 +34,11 @@ fresh connection. A failing ack, reject or close is logged and never hides the e
 to it. A child still there a few seconds after SIGKILL is logged and given up on as killed, and
 a report that does not parse is recorded as a retryable `malformed_report` failure.
 
+Each segment, from the child's start to the recorded outcome, runs inside the `segment_span`
+the worker is given: it is called with the run's traceparent and yields the context the child
+continues, passed as the `TRACEPARENT` environment variable. The worker's app wires
+telemetry's `span_in_trace` here; the loop itself never imports telemetry.
+
 `SubprocessLauncher` (`services/subprocess_launcher.py`) starts the child in a new session,
 so it leads its own process group and stopping it signals the whole group, even after the
 child itself has exited, so whatever it started goes with it. The parent never imports
@@ -55,7 +60,9 @@ with a limit, except the nodes the segment starts at, and after every limited no
 the graph with those stops and `durability="sync"`, writes `current_nodes` as nodes start and a
 `run_steps` row as each finishes, and clears a node's attempt count when it gets through (a
 node that paused keeps it). While a node runs, `node` and `attempt` are bound to the log
-context, so every line the node logs names them. Every
+context, so every line the node logs names them. Each node's start and finish, a failed one
+too, goes to the `NodeListener` the runner is given, which hears `close()` when the stream
+ends however it ended; the segment app wires telemetry's `NodeTracer` there. Every
 write is guarded on the segment number; the first one that changes nothing means another
 worker owns the run, and the runner stops and returns None. Events for a task inside a node are
 skipped. A failure of the graph (building or compiling it, an exception the stream raises, or a

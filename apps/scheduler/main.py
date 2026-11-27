@@ -16,6 +16,8 @@ from core.process import HealthFile, ShutdownFlag, install_sigterm_handler
 from modules.dispatch import BackupAdmitDispatchJob, RepublishJob
 from modules.runs import DueRetriesJob
 from modules.schedules import CronJob, Job, SchedulerLoop
+from modules.telemetry.services.log_processors import log_processors
+from modules.telemetry.services.setup_telemetry import setup_telemetry
 from modules.workers import DeadWorkerJob
 
 logger = setup_logger(__name__)
@@ -43,7 +45,13 @@ def serve(jobs: Sequence[Job], health_file: Path | None) -> None:
 def main() -> int:
     """Run the scheduler until SIGTERM, then close the platform and exit 0."""
     settings = get_settings()
-    configure_logging(settings.log_level)
+    # Before the platform, so psycopg is instrumented before the first connection.
+    exporting = setup_telemetry(
+        f"{settings.service_name}-scheduler",
+        settings.otel_exporter_otlp_endpoint,
+        settings.otel_export_timeout_s,
+    )
+    configure_logging(settings.log_level, log_processors(exporting=exporting))
     platform = build_platform(settings)
     logger.info("scheduler_started")
     try:

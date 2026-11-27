@@ -84,6 +84,7 @@ def test_defaults(settings: SettingsBuilder) -> None:
         "faults": "",
         "health_file": None,
         "otel_exporter_otlp_endpoint": None,
+        "otel_export_timeout_s": 1.0,
         "service_name": "dagrunner",
         "log_level": "INFO",
     }
@@ -184,6 +185,7 @@ def test_a_repeated_fault_entry_is_rejected(settings: SettingsBuilder) -> None:
         "consumer_timeout_s",
         "republish_after_s",
         "result_max_bytes",
+        "otel_export_timeout_s",
     ],
 )
 def test_durations_counts_and_limits_must_be_positive(
