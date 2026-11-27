@@ -7,6 +7,7 @@ from modules.runs.dto.approval_record_dto import ApprovalRecord
 from modules.runs.dto.approval_request_dto import ApprovalRequest
 from modules.runs.dto.cancelled_dto import Cancelled
 from modules.runs.dto.finished_dto import Finished
+from modules.runs.dto.heartbeat_dto import Heartbeat
 from modules.runs.dto.new_run_dto import NewRun
 from modules.runs.dto.node_failed_dto import NodeFailed
 from modules.runs.dto.paused_dto import Paused
@@ -31,9 +32,11 @@ from modules.runs.enums.run_state import (
 from modules.runs.enums.step_outcome import StepOutcome
 from modules.runs.enums.trigger import Trigger
 from modules.runs.errors import (
+    DispatchedWithoutTime,
     DuplicateIdempotencyKey,
     DuplicateScheduleTick,
     IdempotencyConflict,
+    ResultTooLarge,
     RunNotFound,
     RunsError,
 )
@@ -48,6 +51,10 @@ from modules.runs.protocols import (
     RunsUnitOfWorkFactory,
     StateChangeListener,
 )
+from modules.runs.services.claim_run_service import ClaimRun
+from modules.runs.services.complete_segment_service import CompleteSegment
+from modules.runs.services.event_for import event_for
+from modules.runs.services.heartbeat_run_service import HeartbeatRun
 from modules.runs.services.history_listener import HistoryListener
 from modules.runs.services.run_creator import RunCreator
 from modules.runs.services.submit_run_service import SubmitRun
@@ -62,9 +69,14 @@ __all__ = [
     "ApprovalRepository",
     "ApprovalRequest",
     "Cancelled",
+    "ClaimRun",
+    "CompleteSegment",
+    "DispatchedWithoutTime",
     "DuplicateIdempotencyKey",
     "DuplicateScheduleTick",
     "Finished",
+    "Heartbeat",
+    "HeartbeatRun",
     "HistoryListener",
     "HistoryRepository",
     "IdempotencyConflict",
@@ -73,6 +85,7 @@ __all__ = [
     "Paused",
     "Progress",
     "Released",
+    "ResultTooLarge",
     "Run",
     "RunCreatedListener",
     "RunCreator",
@@ -98,4 +111,5 @@ __all__ = [
     "SubmitRun",
     "Transitioner",
     "Trigger",
+    "event_for",
 ]

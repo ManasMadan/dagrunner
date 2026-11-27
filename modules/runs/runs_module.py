@@ -1,8 +1,9 @@
 """Builds the runs module's objects.
 
 The run machine is a plain value and needs no building. The transitioner is built here because
-its wiring carries a rule: the history listener always comes first. `RunCreator` and `SubmitRun`
-take only what the caller already holds (the clock, the listeners, the `admit` call from
+its wiring carries a rule: the history listener always comes first. `RunCreator`, `SubmitRun`,
+`ClaimRun`, `HeartbeatRun` and `CompleteSegment` take only what the caller already holds (the
+clock, the listeners, the retry policy, the result cap, and the `admit` and `dispatch` calls from
 `modules/dispatch`), so the platform builds them from their constructors.
 """
 

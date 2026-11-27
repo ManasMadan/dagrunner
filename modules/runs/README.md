@@ -11,7 +11,8 @@ It holds the run's values, the run machine, the transitioner and the operations 
   `NODE_SLOT_STATES`); `Trigger` (what created a run) and `StepOutcome` (how one run of a node
   ended; a step is a record, not a state).
 - `dto/`, one frozen, slotted dataclass per file: `Run` (every column of the `runs` table),
-  `NewRun`, `RunStep`, `Progress`, `ApprovalRequest`, `ApprovalRecord` and `StateChange`;
+  `NewRun`, `RunStep`, `Progress`, `ApprovalRequest`, `ApprovalRecord`, `StateChange`
+  and `Heartbeat` (what a heartbeat tells the worker: `owned`, `cancelling` or `lost`);
   and what a segment can end as: `Finished`, `Paused`, `Stopped`, `NodeFailed`,
   `Cancelled`, `Released`. Two files are not dataclasses, and the conventions test lists
   them as exceptions. `RunUpdate` is a `TypedDict` with `total=False`, because a partial
@@ -24,7 +25,9 @@ It holds the run's values, the run machine, the transitioner and the operations 
   state.
 - `errors/`: `RunsError`, the base of every error an operation on runs raises, so a caller can catch
   them as one; `DuplicateIdempotencyKey` and `DuplicateScheduleTick`, which the run repository
-  raises; `IdempotencyConflict` (a key used again for a different request) and `RunNotFound`.
+  raises; `IdempotencyConflict` (a key used again for a different request), `RunNotFound`,
+  `DispatchedWithoutTime` (a dispatched run with no dispatch time, which a claim refuses), and
+  `ResultTooLarge`, the permanent error a run fails with when its final state is over the result cap.
 - `services/`: the `Transitioner`, the only caller of the repository's guarded `transition`.
   `fire(uow, run, event, update, detail=..., segment=...)` asks the run machine where the event
   leads (raising `InvalidTransition` if it may not fire), writes the change as one guarded update
@@ -40,6 +43,24 @@ It holds the run's values, the run machine, the transitioner and the operations 
   `admit(workflow_name)`. The request hash is the SHA-256 of the workflow, the version as sent and
   the input, as canonical JSON. Two first submits with one key race to the unique index; the loser
   goes again, finds the winner's run and is answered as a repeat.
+- `services/`, the worker's three operations. `ClaimRun` fires `claim` only for a `dispatched` run
+  on the caller's pool, so a late copy of a message on a pool the run has left claims nothing; the
+  segment rises by one, and the event's detail carries the worker and how long the run waited on
+  the queue. `HeartbeatRun` stamps `heartbeat_at` only while the run is `running` in the worker's
+  segment and answers `owned` (with the step's start and the shortest timeout of the nodes
+  running), `cancelling` (a cancel in this segment) or `lost`. `CompleteSegment` locks the run,
+  returns None for a stale segment, and fires the event `event_for(state, outcome, will_retry)`
+  picks from the outcome table of section 9, guarded on the segment. A result over
+  `result_max_bytes` (UTF-8 bytes of JSON) fails as `result_too_large`, and a hand-off whose next
+  nodes break the step rule fails with the rule's code; neither is a node's fault, so they write
+  no step and charge no attempt. `succeed` clears an earlier error. A node failure charges one attempt to the named node, else
+  the nodes running, else the nodes the segment started at, writes a `failed` step for each, and
+  asks the `RetryPolicy` (with the first charged node's settings) whether to wait or fail. In
+  `cancelling` every outcome is `confirm_cancel` and nothing else is stored. Every event clears
+  `current_nodes`, `step_started_at` and `progress`. After the commit it calls `dispatch()`, and
+  `admit(workflow_name)` when the run left "in progress"; a failure in either is logged and passed
+  over, because the scheduler's backup job admits and dispatches anyway. `pinned_snapshot` reads the run's
+  workflow version, raising `UnknownVersion` when it is missing.
 - `models/`: the `runs`, `run_steps`, `approvals` and `state_history` tables (`RunModel`,
   `RunStepModel`, `ApprovalModel`, `StateHistoryModel`).
 - `repositories/`: `PostgresRunRepository`, `PostgresRunStepRepository`,
