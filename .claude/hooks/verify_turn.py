@@ -1,7 +1,8 @@
 """Stop: runs the fast checks on the Python files the working tree changed.
 
 On the changed `.py` files it runs `ruff check`, `ruff format --check` and basedpyright,
-and the unit tests in the `tests/` folders beside them. A failure is sent back to Claude
+and the unit tests in the `tests/` folders beside them (with the conventions test for a
+change under `core/`, `modules/` or `apps/`). A failure is sent back to Claude
 (exit 2) once: when Claude Code says this stop already follows one of ours
 (`stop_hook_active`), the hook lets the turn end, so a stuck turn cannot loop.
 
@@ -18,6 +19,8 @@ from hook_io import JsonObject, executable, field, project_dir, run
 
 OUTPUT_LINES = 60
 NO_TESTS_COLLECTED = 5
+CONVENTIONS_TEST = "tests/test_conventions.py"
+LAYOUT_CHECKED = frozenset({"core", "modules", "apps"})
 
 
 def changed_python_files(root: Path) -> list[str]:
@@ -42,15 +45,19 @@ def changed_python_files(root: Path) -> list[str]:
     return sorted(files)
 
 
-def unit_test_folders(files: Sequence[str], root: Path) -> list[str]:
+def unit_test_paths(files: Sequence[str], root: Path) -> list[str]:
     """The `tests/` folder each file sits in, or the nearest one beside a folder above it.
 
     A module keeps its tests in one `tests/` folder beside its role folders, so a change to
-    `modules/runs/services/x.py` runs `modules/runs/tests`.
+    `modules/runs/services/x.py` runs `modules/runs/tests`. The layout rules in
+    `tests/test_conventions.py` cover every file under `core/`, `modules/` and `apps/`, so a
+    change there runs that test too.
     """
     folders: set[str] = set()
     for name in files:
         path = PurePosixPath(name)
+        if path.parts[0] in LAYOUT_CHECKED and (root / CONVENTIONS_TEST).is_file():
+            folders.add(CONVENTIONS_TEST)
         if "tests" in path.parts:
             folders.add(str(PurePosixPath(*path.parts[: path.parts.index("tests") + 1])))
             continue
@@ -77,7 +84,7 @@ def checks_for(files: Sequence[str], root: Path) -> list[Check]:
         Check("ruff format", [*tool, "ruff", "format", "--check", "--force-exclude", *files]),
         Check("basedpyright", [*tool, "basedpyright", *files]),
     ]
-    folders = unit_test_folders(files, root)
+    folders = unit_test_paths(files, root)
     if folders:
         # pytest exits 5 when a tests/ folder holds no tests yet, which is not a failure.
         passing = frozenset({0, NO_TESTS_COLLECTED})

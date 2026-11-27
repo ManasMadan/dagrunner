@@ -71,7 +71,23 @@ def test_unit_test_folders(tmp_path: Path) -> None:
     (tmp_path / "a" / "tests").mkdir(parents=True)
     (tmp_path / "c" / "tests").mkdir(parents=True)
     files = ["a/tests/sub/test_x.py", "a/mod.py", "b/mod.py", "c/services/deep/x.py"]
-    assert verify_turn.unit_test_folders(files, tmp_path) == ["a/tests", "c/tests"]
+    assert verify_turn.unit_test_paths(files, tmp_path) == ["a/tests", "c/tests"]
+
+
+def test_a_change_under_core_modules_or_apps_also_runs_the_conventions_test(
+    tmp_path: Path,
+) -> None:
+    """The layout rules cover every file there, so a change to one runs their test too."""
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_conventions.py").write_text("")
+    for folder in ("scripts", "core", "modules/runs"):
+        (tmp_path / folder / "tests").mkdir(parents=True)
+    assert verify_turn.unit_test_paths(["scripts/x.py"], tmp_path) == ["scripts/tests"]
+    assert verify_turn.unit_test_paths(["core/clock.py", "modules/runs/dto/d.py"], tmp_path) == [
+        "core/tests",
+        "modules/runs/tests",
+        "tests/test_conventions.py",
+    ]
 
 
 def test_only_the_unit_tests_may_find_nothing_to_run(tmp_path: Path) -> None:

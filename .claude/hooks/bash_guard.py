@@ -132,10 +132,12 @@ def changes_hooks_path(options: Sequence[str], subcommand: str, args: Sequence[s
         return True
     if subcommand != "config":
         return False
-    lowered = {arg.lower() for arg in args}
-    if HOOKS_PATH_KEY not in lowered or CONFIG_READS & lowered:
+    # A list, not a set: `git config core.hooksPath core.hookspath` sets the key to a value
+    # spelt like the key, and a set would fold the two into one word that looks like a read.
+    lowered = [arg.lower() for arg in args]
+    if HOOKS_PATH_KEY not in lowered or CONFIG_READS.intersection(lowered):
         return False
-    if CONFIG_WRITES & lowered:
+    if CONFIG_WRITES.intersection(lowered):
         return True
     # `git config core.hooksPath` with no value only reads it.
     return [arg for arg in lowered if not arg.startswith("-")] != [HOOKS_PATH_KEY]
@@ -153,13 +155,23 @@ def git_reason(args: Sequence[str]) -> str | None:
     return None
 
 
+def is_in_place(word: str) -> bool:
+    """Whether a sed option edits in place: `--in-place[=SUFFIX]`, or `i` in a short cluster.
+
+    sed reads `-Ei` and `-ni` as `-E -i` and `-n -i`, so any cluster holding an `i` counts.
+    """
+    if word.startswith("--"):
+        return word.startswith("--in-place")
+    return word.startswith("-") and "i" in word[1:]
+
+
 def written_files(words: Sequence[str]) -> list[str]:
     """The files a writing command (tee, sed -i, rm, mv, cp, truncate) changes."""
     if not words:
         return []
     name = PurePosixPath(words[0]).name
     operands = [word for word in words[1:] if not word.startswith("-")]
-    in_place = any(word.startswith(("--in-place", "-i")) for word in words[1:])
+    in_place = any(is_in_place(word) for word in words[1:])
     if name in WRITERS_OF_EVERY_ARGUMENT or (name == "sed" and in_place):
         return operands
     if name == "cp":
