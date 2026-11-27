@@ -113,7 +113,7 @@ reportUnusedCallResult = false
 # not apply it to regular sub-packages such as langgraph.graph. The types are still read from
 # LangGraph's source and checked in full; this only drops the "stub file not found" report.
 reportMissingTypeStubs = false
-include = ["conftest.py", "core", "modules", "apps", "external", "migrations", "scripts", ".githooks", ".claude/hooks", "tests"]
+include = ["conftest.py", "core", "modules", "apps", "external", "migrations", "scripts", ".githooks", ".claude/hooks", "tests", "managers"]
 # The hook folders are not packages: their modules import each other by bare name, the way
 # they run.
 extraPaths = [".githooks", ".claude/hooks"]
@@ -131,7 +131,7 @@ extend_exclude = ["\\.claude/hooks"]
 DEP004 = ["pytest", "testcontainers"]
 
 [tool.pytest.ini_options]
-testpaths = ["core", "modules", "apps", "external", "scripts", ".githooks", ".claude/hooks", "tests"]
+testpaths = ["core", "modules", "apps", "external", "scripts", ".githooks", ".claude/hooks", "tests", "managers"]
 pythonpath = [".", ".githooks", ".claude/hooks"]
 markers = [
     "integration: needs Docker (Postgres, RabbitMQ)",
@@ -141,7 +141,7 @@ markers = [
 addopts = "--import-mode=importlib --strict-markers -m 'not integration and not e2e and not fuzz'"
 
 [tool.coverage.run]
-source = ["core", "modules", "apps", "external", "migrations", "scripts", ".githooks", ".claude/hooks"]
+source = ["core", "modules", "apps", "external", "migrations", "scripts", ".githooks", ".claude/hooks", "managers"]
 omit = ["*/tests/*"]
 branch = true
 patch = ["subprocess", "_exit"]

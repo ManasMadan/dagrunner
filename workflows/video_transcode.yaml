@@ -1,0 +1,16 @@
+name: video_transcode
+version: 1
+description: Split a video into chunks, encode them on the bigger pool, publish a summary.
+schedules:
+  - name: demo-every-minute
+    cron: "* * * * *"
+    tenant_id: demo
+    input: {video_id: demo, chunks: 20, work_per_chunk: 1500000}
+defaults:
+  runs_on: 1c0.5m
+nodes:
+  transcode:
+    runs_on: 2c2m
+    resources: {cpu: "2", memory: 1Gi}
+    timeout: 10m
+    concurrency: {max: 1}
