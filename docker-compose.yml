@@ -1,0 +1,164 @@
+# The whole stack of spec section 8 on one machine: `make up` builds the image, starts every
+# service and waits until each is healthy (setup: exited 0).
+#
+# Settings come from `.env` when there is one. The values below override it where a container
+# must differ from a developer's machine: the hosts of Postgres, RabbitMQ, the external service
+# and the telemetry collector, and the per-service pool and health file.
+
+x-app: &app
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  env_file:
+    - path: .env
+      required: false
+  environment: &app-env
+    DATABASE_URL: postgresql+psycopg://dagrunner:dagrunner@postgres:5432/dagrunner
+    RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+    EXTERNAL_URL: http://external:8001
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+  restart: unless-stopped
+
+# api, the scheduler and the workers start only once the stores are up and setup has finished.
+x-after-setup: &after-setup
+  postgres:
+    condition: service_healthy
+  rabbitmq:
+    condition: service_healthy
+  setup:
+    condition: service_completed_successfully
+
+# The scheduler and the workers touch their health file on every loop; a file older than this
+# check's limit means the process is stuck.
+x-health-file: &health-file
+  test: ["CMD", "python", "-m", "apps.health.main", "--file", "/run/health/alive", "--max-age-s", "30"]
+  interval: 5s
+  timeout: 5s
+  retries: 3
+  start_period: 30s
+
+# The worker's grace period: longer than CANCEL_GRACE_S (5s) plus the time to hand a run back.
+x-worker: &worker
+  <<: *app
+  command: ["python", "-m", "apps.worker.main"]
+  depends_on: *after-setup
+  tmpfs:
+    - /run/health:uid=10001,gid=10001
+  healthcheck: *health-file
+  stop_grace_period: 15s
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: dagrunner
+      POSTGRES_PASSWORD: dagrunner
+      POSTGRES_DB: dagrunner
+    # The host port can move when another Postgres already holds 5432 on this machine.
+    ports: ["${POSTGRES_HOST_PORT:-5432}:5432"]
+    # Postgres 18 keeps its data in a versioned folder under /var/lib/postgresql.
+    volumes: ["postgres-data:/var/lib/postgresql"]
+    healthcheck:
+      # Over TCP, so the socket-only server of the first-start init does not pass for ready.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "dagrunner", "-d", "dagrunner"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4.4-management
+    ports: ["5672:5672", "15672:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 10
+      start_period: 10s
+
+  setup:
+    <<: *app
+    command: ["python", "-m", "apps.setup.main"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    command: ["python", "-m", "apps.api.main", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: api
+    ports: ["8000:8000"]
+    depends_on: *after-setup
+    healthcheck:
+      # The image has no curl, so the check is a line of Python.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  scheduler:
+    <<: *app
+    command: ["python", "-m", "apps.scheduler.main"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: scheduler
+      HEALTH_FILE: /run/health/alive
+    depends_on: *after-setup
+    tmpfs:
+      - /run/health:uid=10001,gid=10001
+    healthcheck: *health-file
+
+  worker-1c0.5m:
+    <<: *worker
+    environment:
+      <<: *app-env
+      SERVICE_NAME: worker-1c0.5m
+      POOL: 1c0.5m
+      HEALTH_FILE: /run/health/alive
+    deploy:
+      replicas: 2
+      resources:
+        limits: {cpus: "1", memory: 512M}
+
+  worker-2c2m:
+    <<: *worker
+    environment:
+      <<: *app-env
+      SERVICE_NAME: worker-2c2m
+      POOL: 2c2m
+      HEALTH_FILE: /run/health/alive
+    deploy:
+      replicas: 1
+      resources:
+        limits: {cpus: "2", memory: 2G}
+
+  external:
+    <<: *app
+    command: ["python", "-m", "external"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: external
+      EXTERNAL_HOST: 0.0.0.0
+      EXTERNAL_PORT: "8001"
+      EXTERNAL_DB_PATH: /data/external.sqlite3
+    ports: ["8001:8001"]
+    volumes: ["external-data:/data"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  lgtm:
+    image: grafana/otel-lgtm:0.41.2
+    ports: ["3000:3000", "4318:4318"]
+
+volumes:
+  postgres-data:
+  external-data:

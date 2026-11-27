@@ -13,3 +13,6 @@ htmlcov
 .config
 .devcontainer
 .githooks
+docs
+*.sqlite3
+docker-compose.yml

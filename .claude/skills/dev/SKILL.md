@@ -5,8 +5,8 @@ description: Run the dagrunner stack locally, read its logs, and run one process
 
 # Run the stack
 
-1. Start everything: `make up` (`docker compose up --build`). It runs in the
-   foreground, so start it in the background or in its own terminal. Docker is the only
+1. Start everything: `make up` (`docker compose up --build --detach --wait`). It
+   returns once every service is healthy and `setup` has exited 0. Docker is the only
    prerequisite.
 2. See what is running: `make ps`. Every service should be `healthy` or, for `setup`,
    `exited (0)`.

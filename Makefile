@@ -16,7 +16,7 @@ doctor:
 	uv run python -m scripts.doctor
 
 up:
-	docker compose up --build
+	docker compose up --build --detach --wait
 
 down:
 	docker compose down
