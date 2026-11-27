@@ -1,0 +1,14 @@
+# Worktrunk (`wt`) keeps one git worktree per branch, so several branches can be worked
+# on side by side without stashing. `wt switch --create <branch>` makes one next to this
+# checkout and runs the steps below; `wt list` shows them all; `wt remove` deletes one.
+
+# Blocking: the worktree is not handed over until it can run commands.
+[[pre-start]]
+# .env only (.worktreeinclude), never caches or the virtualenv.
+env = "wt step copy-ignored"
+[[pre-start]]
+install = "uv sync --frozen"
+
+# `wt merge` refuses to land a branch these fail on.
+[pre-merge]
+checks = "make lint check-types test"

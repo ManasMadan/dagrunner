@@ -1,0 +1,10 @@
+* text=auto eol=lf
+
+# Generated files: no line-by-line diffs in reviews, and GitHub leaves them out of the
+# language stats.
+uv.lock linguist-generated=true -diff
+openapi.json linguist-generated=true
+docs/state-machines.md linguist-generated=true
+
+*.png binary
+*.jpg binary

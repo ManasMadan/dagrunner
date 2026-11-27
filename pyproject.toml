@@ -20,9 +20,11 @@ package = false
 dev = [
     "basedpyright>=1.40",
     "deptry>=0.25",
+    "hadolint-bin>=2.15.1",
     "pytest>=9.2",
     "pytest-cov>=7",
     "ruff>=0.17",
+    "shellcheck-py>=0.11.0.1",
     "testcontainers>=4.15",
 ]
 
@@ -31,6 +33,9 @@ line-length = 100
 target-version = "py314"
 # ruff formats Python blocks inside Markdown too; the plan and spec quote code as written.
 extend-exclude = ["docs"]
+# The hook folder holds modules that import each other by bare name; listing it here makes
+# isort sort those imports as first-party.
+src = [".", ".githooks"]
 
 [tool.ruff.lint]
 select = [
@@ -60,7 +65,7 @@ pydantic_settings.msg = "Only core/config, the apps, external and the managers r
 # unpickle only what they pickled a line before (S301).
 "**/tests/**" = ["S101", "S301", "S603", "TID251"]
 "tests/**" = ["S101", "S301", "S603", "TID251"]
-"conftest.py" = ["TID251"]
+"conftest.py" = ["S603", "TID251"]
 "core/database/**" = ["TID251"]
 "core/broker/**" = ["TID251"]
 "core/config/**" = ["TID251"]
@@ -76,7 +81,11 @@ pydantic_settings.msg = "Only core/config, the apps, external and the managers r
 "managers/**" = ["TID251"]
 "external/**" = ["TID251"]
 "migrations/**" = ["TID251"]
-"scripts/**" = ["TID251"]
+"scripts/**" = ["S603", "TID251"]
+# The developer tooling runs git, ruff, basedpyright and pytest with arguments built from
+# file names in this checkout, so S603's warning about untrusted input does not apply. Each
+# tool is still resolved to its full path (S607 stays on).
+".githooks/**" = ["S603"]
 
 [tool.basedpyright]
 typeCheckingMode = "strict"
@@ -91,7 +100,10 @@ reportUnusedCallResult = false
 # not apply it to regular sub-packages such as langgraph.graph. The types are still read from
 # LangGraph's source and checked in full; this only drops the "stub file not found" report.
 reportMissingTypeStubs = false
-include = ["conftest.py", "core", "modules", "tests"]
+include = ["conftest.py", "core", "modules", "scripts", ".githooks", "tests"]
+# The hook folder is not a package: its modules import each other by bare name, the way
+# they run.
+extraPaths = [".githooks"]
 
 [tool.deptry]
 known_first_party = ["core", "modules", "apps", "managers", "external", "scripts"]
@@ -106,8 +118,8 @@ DEP004 = ["pytest", "testcontainers"]
 DEP002 = ["psycopg"]
 
 [tool.pytest.ini_options]
-testpaths = ["core", "modules", "tests"]
-pythonpath = ["."]
+testpaths = ["core", "modules", "scripts", ".githooks", "tests"]
+pythonpath = [".", ".githooks"]
 markers = [
     "integration: needs Docker (Postgres, RabbitMQ)",
     "e2e: runs the services as subprocesses against real containers",
@@ -116,7 +128,7 @@ markers = [
 addopts = "--import-mode=importlib --strict-markers -m 'not integration and not e2e and not fuzz'"
 
 [tool.coverage.run]
-source = ["core", "modules"]
+source = ["core", "modules", "scripts", ".githooks"]
 omit = ["*/tests/*"]
 branch = true
 patch = ["subprocess", "_exit"]

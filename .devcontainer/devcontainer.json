@@ -1,0 +1,23 @@
+// The repo in a container (VS Code Dev Containers or Codespaces): Python 3.14 and uv from
+// the Dockerfile, Docker from the feature below. `make setup` runs once it is created, so
+// the repo opens ready to work in.
+{
+  "name": "dagrunner",
+  "build": { "dockerfile": "Dockerfile" },
+  "features": {
+    // The Compose stack runs on the container's own Docker.
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "forwardPorts": [8000, 3000, 15672],
+  "portsAttributes": {
+    "8000": { "label": "api" },
+    "3000": { "label": "Grafana" },
+    "15672": { "label": "RabbitMQ management" }
+  },
+  "postCreateCommand": "make setup",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-python.python", "charliermarsh.ruff", "detachhead.basedpyright"]
+    }
+  }
+}

@@ -1,0 +1,15 @@
+# The image needs the code, pyproject.toml and uv.lock. Everything below is local state,
+# secrets or tooling that only a developer's checkout uses.
+.git
+.venv
+.env
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.coverage
+.coverage.*
+htmlcov
+.claude
+.config
+.devcontainer
+.githooks
