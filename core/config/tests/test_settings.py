@@ -9,9 +9,10 @@ from pydantic import ValidationError
 from pydantic_settings import BaseSettings
 
 from core.config import Settings, get_settings, load_settings
+from external import ExternalSettings
 
-# Tasks 19 and 20 add their own settings classes here, so `.env.example` covers them too.
-ALL_SETTINGS: tuple[type[BaseSettings], ...] = (Settings,)
+# Each process's own settings class is listed here, so `.env.example` covers it too.
+ALL_SETTINGS: tuple[type[BaseSettings], ...] = (Settings, ExternalSettings)
 
 ENV_EXAMPLE = Path(__file__).parents[3] / ".env.example"
 # A setting line in `.env.example`, either set (`KEY=value`) or left at its code default (`# KEY=`).

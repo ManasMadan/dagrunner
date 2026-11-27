@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Runs agentic workflows, written as LangGraph graphs, durably on worker pools."
 requires-python = ">=3.14"
 dependencies = [
+    "fastapi>=0.165",
     "httpx>=0.29",
     "langchain>=1.5",
     "langchain-anthropic>=1.7.13",
@@ -14,7 +15,9 @@ dependencies = [
     "psycopg[binary]>=3.3",
     "pydantic>=2.13",
     "pydantic-settings>=2.16",
+    "sqlalchemy>=2.1",
     "structlog>=26.1",
+    "uvicorn>=0.54",
 ]
 
 [tool.uv]
@@ -105,7 +108,7 @@ reportUnusedCallResult = false
 # not apply it to regular sub-packages such as langgraph.graph. The types are still read from
 # LangGraph's source and checked in full; this only drops the "stub file not found" report.
 reportMissingTypeStubs = false
-include = ["conftest.py", "core", "modules", "scripts", ".githooks", ".claude/hooks", "tests"]
+include = ["conftest.py", "core", "modules", "external", "scripts", ".githooks", ".claude/hooks", "tests"]
 # The hook folders are not packages: their modules import each other by bare name, the way
 # they run.
 extraPaths = [".githooks", ".claude/hooks"]
@@ -126,7 +129,7 @@ DEP004 = ["pytest", "testcontainers"]
 DEP002 = ["psycopg"]
 
 [tool.pytest.ini_options]
-testpaths = ["core", "modules", "scripts", ".githooks", ".claude/hooks", "tests"]
+testpaths = ["core", "modules", "external", "scripts", ".githooks", ".claude/hooks", "tests"]
 pythonpath = [".", ".githooks", ".claude/hooks"]
 markers = [
     "integration: needs Docker (Postgres, RabbitMQ)",
@@ -136,7 +139,7 @@ markers = [
 addopts = "--import-mode=importlib --strict-markers -m 'not integration and not e2e and not fuzz'"
 
 [tool.coverage.run]
-source = ["core", "modules", "scripts", ".githooks", ".claude/hooks"]
+source = ["core", "modules", "external", "scripts", ".githooks", ".claude/hooks"]
 omit = ["*/tests/*"]
 branch = true
 patch = ["subprocess", "_exit"]
