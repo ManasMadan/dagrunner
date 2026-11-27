@@ -7,8 +7,8 @@ import pytest
 from core.errors import BaseError
 from modules.retry import (
     ExponentialBackoff,
+    InvalidAttempt,
     RetryDecision,
-    RetryError,
     RetryPolicy,
     RetrySettings,
 )
@@ -60,5 +60,7 @@ def test_a_huge_attempt_past_the_limit_does_not_overflow() -> None:
 
 @pytest.mark.parametrize("attempt", [0, -1])
 def test_an_attempt_below_one_is_a_caller_bug(attempt: int) -> None:
-    with pytest.raises(RetryError, match="attempt counts from 1"):
+    """An attempt number below one is refused with a permanent InvalidAttempt."""
+    with pytest.raises(InvalidAttempt, match="attempt counts from 1") as raised:
         backoff(1.0).decide(RETRY, attempt, RETRYABLE)
+    assert raised.value.permanent

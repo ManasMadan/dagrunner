@@ -48,7 +48,7 @@ and the app passes `random.random`.
 | `RetrySettings`, `RetryDecision` | the settings a node retries with and the policy's answer, in `dto/` |
 | `RetryPolicy`, `ErrorClassifier` | the protocols, in `protocols/` |
 | `ExponentialBackoff`, `DefaultErrorClassifier` | the policy and the classifier, in `services/` |
-| `RetryError`, `PermanentError` | the module's base error and the permanent one, in `errors/` |
+| `RetryError`, `PermanentError`, `InvalidAttempt` | the module's base error, the permanent one workflow code raises, and the one the backoff raises for an attempt below 1, in `errors/` |
 
 Everything above is importable from `modules.retry`, which imports only `core`.
 

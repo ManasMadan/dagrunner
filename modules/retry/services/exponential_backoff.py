@@ -5,7 +5,7 @@ from collections.abc import Callable
 from core.errors import BaseError
 from modules.retry.dto.retry_decision_dto import RetryDecision
 from modules.retry.dto.retry_settings_dto import RetrySettings
-from modules.retry.errors.base_error import RetryError
+from modules.retry.errors.invalid_attempt_error import InvalidAttempt
 
 
 class ExponentialBackoff:
@@ -23,7 +23,7 @@ class ExponentialBackoff:
     def decide(self, settings: RetrySettings, attempt: int, error: BaseError) -> RetryDecision:
         """Decide after attempt number `attempt` (counting from 1) failed with `error`."""
         if attempt < 1:
-            raise RetryError(f"attempt counts from 1, got {attempt}", permanent=True)
+            raise InvalidAttempt(f"attempt counts from 1, got {attempt}")
         if error.permanent or attempt >= settings.max_attempts:
             return RetryDecision(retry=False, delay_s=0.0)
         backoff_s = settings.initial_delay_s * settings.backoff_factor ** (attempt - 1)
