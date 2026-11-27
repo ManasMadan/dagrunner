@@ -5,6 +5,8 @@ description = "Runs agentic workflows, written as LangGraph graphs, durably on w
 requires-python = ">=3.14"
 dependencies = [
     "httpx>=0.29",
+    "langchain>=1.5",
+    "langchain-anthropic>=1.7.13",
     "langchain-core>=1.8",
     "langgraph>=1.2",
     "langgraph-checkpoint-postgres>=3.2",
