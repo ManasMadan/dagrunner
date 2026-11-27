@@ -19,6 +19,7 @@ class RunState(StrEnum):
     CANCELLED = "cancelled"
 
 
+# A finished run is done with its work. Three of these are final; `failed` is finished but a
 # replay can still take it back to `ready`.
 FINISHED_STATES = frozenset(
     {RunState.SUCCEEDED, RunState.FAILED, RunState.REJECTED, RunState.CANCELLED}
