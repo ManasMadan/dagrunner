@@ -9,6 +9,7 @@ import pytest
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
+from apps.platform import Platform
 from apps.postgres_unit_of_work import PostgresUnitOfWork
 from core.broker import RunMessage
 from core.broker.rabbit_client import RabbitClient
@@ -28,7 +29,6 @@ from modules.runs import (
 from modules.runs.repositories.run_repository import PostgresRunRepository
 from tests.support.meeting import Meeting
 from tests.support.moves import fire, queue_run, read, ready_at
-from tests.support.platform import Platform
 from tests.support.rabbit import RabbitManagement, vhost_of
 
 pytestmark = pytest.mark.integration
@@ -66,7 +66,9 @@ def test_dispatch_publishes_a_ready_run_to_its_pool(platform: Platform) -> None:
         platform.clock.now(),
     )
     assert platform.producer.depth(SMALL) == 1
-    consumer = RabbitConsumer(RabbitClient(platform.rabbit_url), SMALL)
+    consumer = RabbitConsumer(
+        RabbitClient(platform.settings.rabbitmq_url.get_secret_value()), SMALL
+    )
     try:
         delivery = consumer.receive(RECEIVE_S)
     finally:
@@ -159,7 +161,7 @@ def test_a_failed_publish_leaves_the_run_dispatched(
 
     The refused run stays `dispatched` with no message; the republish job covers it.
     """
-    vhost = quote(vhost_of(platform.rabbit_url), safe="")
+    vhost = quote(vhost_of(platform.settings.rabbitmq_url.get_secret_value()), safe="")
     rabbit_management.request("DELETE", f"/queues/{vhost}/runs.2c2m")
     heavy = ready_at(platform, queue_run(platform, "two_pools"), "heavy", "2c2m")
     light = queue_run(platform, "linear")

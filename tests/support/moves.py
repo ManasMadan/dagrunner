@@ -1,9 +1,10 @@
 """Putting runs where a test needs them, only by firing events through the transitioner."""
 
+from apps.platform import Platform
 from core.types import TenantId
 from modules.runs import Run, RunCreator, RunEvent, RunUpdate
 from tests.support.builders import new_run
-from tests.support.platform import Platform
+from tests.support.platform import fake_clock
 
 
 def queue_run(
@@ -26,7 +27,7 @@ def queue_run(
             ),
         )
         uow.commit()
-    platform.clock.advance(1)
+    fake_clock(platform).advance(1)
     return made
 
 

@@ -9,8 +9,18 @@ from collections.abc import Iterable, Sequence
 from enum import StrEnum
 from pathlib import Path
 
+from core.errors import BaseError
 from core.statemachine import StateMachine
-from modules.runs import RUN_MACHINE
+from modules.runs import (
+    RUN_MACHINE,
+    Finished,
+    NodeFailed,
+    Paused,
+    SegmentOutcome,
+    SegmentReport,
+    Stopped,
+)
+from modules.workers import SUPERVISION_MACHINE, ChildExit, StopReason, decide_outcome
 
 DEFAULT_OUTPUT = Path("docs/state-machines.md")
 
@@ -48,6 +58,62 @@ def section[S: StrEnum, E: StrEnum](title: str, machine: StateMachine[S, E]) -> 
     )
 
 
+_CLEAN = ChildExit(0, oom_killed=False)
+_FAILED = NodeFailed("b", BaseError("boom"))
+# How a segment can end, with what the worker knows when it does. The table below is what
+# `decide_outcome` returns for each, so the doc shows the rule the worker runs.
+OUTCOME_CASES: tuple[tuple[str, StopReason | None, SegmentReport | None, ChildExit], ...] = (
+    ("The child reported the graph finished", None, Finished({}), _CLEAN),
+    ("The child reported a pause for approval", None, Paused("gate", {}), _CLEAN),
+    (
+        "The child reported a stop before another pool's or a limited node",
+        None,
+        Stopped(("b",)),
+        _CLEAN,
+    ),
+    ("The child reported a node failure", None, _FAILED, _CLEAN),
+    ("The child exited with no report", None, None, ChildExit(1, oom_killed=False)),
+    ("The kernel killed the child for memory", None, None, ChildExit(-9, oom_killed=True)),
+    ("The child was killed some other way", None, None, ChildExit(-9, oom_killed=False)),
+    ("Stopped for `timeout`", StopReason.TIMEOUT, None, ChildExit(-15, oom_killed=False)),
+    ("Stopped for `cancel`", StopReason.CANCEL, None, ChildExit(-15, oom_killed=False)),
+    ("Stopped for `lost`", StopReason.LOST, None, ChildExit(-15, oom_killed=False)),
+    ("Stopped for `shutdown`", StopReason.SHUTDOWN, None, ChildExit(-15, oom_killed=False)),
+)
+
+
+def outcome_table() -> str:
+    """Render the supervision machine's outcome table from `decide_outcome` itself."""
+    rows = [
+        f"| {label} | {_describe(decide_outcome(reason, report, exit))} |"
+        for label, reason, report, exit in OUTCOME_CASES
+    ]
+    return "\n".join(
+        [
+            "### What is recorded for the run",
+            "",
+            "A stop reason wins over a report; a report wins over how the child exited.",
+            "",
+            "| How the segment ended | Recorded as |",
+            "|---|---|",
+            *rows,
+            "",
+        ]
+    )
+
+
+def _describe(outcome: SegmentOutcome | None) -> str:
+    """Name an outcome; a failure the worker adds names its error and whether it is permanent."""
+    if outcome is None:
+        return "nothing; another worker owns the run"
+    if outcome == _FAILED:
+        return "the child's `NodeFailed`, as it reported it"
+    if isinstance(outcome, NodeFailed):
+        kind = "permanent" if outcome.error.permanent else "retryable"
+        return f"`NodeFailed`, {kind} `{outcome.error.type}`"
+    return f"`{type(outcome).__name__}`"
+
+
 def _codes(states: Iterable[StrEnum]) -> str:
     """Join states as inline code, separated by commas."""
     return ", ".join(f"`{s}`" for s in states)
@@ -55,7 +121,14 @@ def _codes(states: Iterable[StrEnum]) -> str:
 
 def render() -> str:
     """Return the whole document."""
-    return "\n".join([HEADER, section("Run machine", RUN_MACHINE)])
+    return "\n".join(
+        [
+            HEADER,
+            section("Run machine", RUN_MACHINE),
+            section("Worker supervision machine", SUPERVISION_MACHINE),
+            outcome_table(),
+        ]
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:

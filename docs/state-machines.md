@@ -54,3 +54,42 @@ stateDiagram-v2
     rejected --> [*]
     cancelled --> [*]
 ```
+
+## Worker supervision machine
+
+It starts in `starting`. Final states: `done`.
+
+| Event | From | To |
+|---|---|---|
+| `child_started` | `starting` | `running` |
+| `child_exited` | `running` | `done` |
+| `stop` | `running` | `stopping` |
+| `child_stopped` | `stopping` | `done` |
+
+```mermaid
+stateDiagram-v2
+    [*] --> starting
+    starting --> running: child_started
+    running --> done: child_exited
+    running --> stopping: stop
+    stopping --> done: child_stopped
+    done --> [*]
+```
+
+### What is recorded for the run
+
+A stop reason wins over a report; a report wins over how the child exited.
+
+| How the segment ended | Recorded as |
+|---|---|
+| The child reported the graph finished | `Finished` |
+| The child reported a pause for approval | `Paused` |
+| The child reported a stop before another pool's or a limited node | `Stopped` |
+| The child reported a node failure | the child's `NodeFailed`, as it reported it |
+| The child exited with no report | `NodeFailed`, retryable `no_result` |
+| The kernel killed the child for memory | `NodeFailed`, permanent `out_of_memory` |
+| The child was killed some other way | `NodeFailed`, retryable `killed` |
+| Stopped for `timeout` | `NodeFailed`, retryable `timeout` |
+| Stopped for `cancel` | `Cancelled` |
+| Stopped for `lost` | nothing; another worker owns the run |
+| Stopped for `shutdown` | `Released` |

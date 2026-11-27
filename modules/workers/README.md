@@ -1,8 +1,49 @@
 # modules/workers
 
-This module runs runs on workers. For now it holds the child process's side of a segment
-(spec section 12): the worker parent starts `python -m apps.segment.main`, and that process
-drives the run's graph until the segment ends, then leaves a report file for the parent.
+This module runs runs on workers (spec section 12). It has two sides: the worker parent,
+which takes runs off its pool's queue and supervises one segment at a time, and the child
+process, `python -m apps.segment.main`, which drives the run's graph until the segment ends
+and leaves a report file for the parent.
+
+## The worker parent
+
+`RunWorker` (`services/run_worker.py`) claims the run named by a message (a stale message is
+acked and dropped), starts the child through a `ChildLauncher`, and looks at it once a second:
+it services the broker connection, touches the health file and polls the child. Every
+heartbeat interval it calls the heartbeat operation: `cancelling` stops the child for
+`cancel`, `lost` for `lost`, heartbeats that keep failing for the heartbeat timeout after the
+last good one also mean `lost`, and a node past its timeout, judged on what that heartbeat
+said, stops it for `timeout`. A shutdown stops it for `shutdown`. Stopping is SIGTERM to the
+child's process group, the cancel grace, then SIGKILL.
+
+The supervision itself is an explicit machine (`machines/supervision_machine.py`): `starting`,
+`running`, `stopping`, `done`, moved by `child_started`, `child_exited`, `stop` and
+`child_stopped`. What gets recorded is a table, `decide_outcome` (`services/decide_outcome.py`):
+a stop reason wins (`cancel` is `Cancelled`, `shutdown` is `Released`, `lost` is nothing,
+`timeout` a retryable `timeout`), then the child's report as it is, then how the child died
+(`out_of_memory` when the cgroup's `oom_kill` counter rose, which `read_oom_kills` reads,
+`killed` for another signal, `no_result` otherwise). The outcome goes to the complete
+operation and only then is the message acked; any error before that kills the child, is
+logged, and rejects the message. The worker talks to `ClaimRun`, `HeartbeatRun` and
+`CompleteSegment` through the protocols in `protocols/`.
+
+If the broker connection dies during a segment, the child is left to finish and its outcome is
+still recorded, but nothing is acked (the broker has already put the message back, and the
+redelivery is dropped as stale); then the loop ends by raising, so the process restarts with a
+fresh connection. A failing ack, reject or close is logged and never hides the error that led
+to it. A child still there a few seconds after SIGKILL is logged and given up on as killed, and
+a report that does not parse is recorded as a retryable `malformed_report` failure.
+
+`SubprocessLauncher` (`services/subprocess_launcher.py`) starts the child in a new session,
+so it leads its own process group and stopping it signals the whole group, even after the
+child itself has exited, so whatever it started goes with it. The parent never imports
+workflow code.
+
+The worker handles SIGTERM only. SIGINT (Ctrl-C in a terminal) goes to the foreground process
+group, which ends the worker at once; the child, in its own group, is not told, but its parent
+watch ends it within a second of the worker going.
+
+## The child process
 
 `SegmentRunner` (`services/segment_runner.py`) does the driving. It loads the run and returns
 None at once unless the run is `running` in the segment it was started for. It builds the
@@ -32,14 +73,20 @@ worker passes as `--parent-pid`, is gone; it starts before anything else, so a w
 while the child is still importing is noticed too. A fault point ends the child with 70, through
 `os._exit`, so it works from any of LangGraph's threads. Neither leaves a report.
 
+## Names
+
 | Name | What it is |
 | --- | --- |
-| `Stops`, `SegmentInput` | values, in `dto/` |
-| `plan_stops`, `decide_input` | rules, in `services/` |
-| `WorkersError`, `PausedWithoutDecision`, `MalformedReport`, `ResultNotJson` | errors, in `errors/` |
+| `Stops`, `SegmentInput`, `ChildExit`, `WorkerTimings` | values, in `dto/` |
+| `SupervisionState`, `SupervisionEvent`, `StopReason` | enums, in `enums/` |
+| `SUPERVISION_MACHINE` | the machine, in `machines/` |
+| `plan_stops`, `decide_input`, `decide_outcome` | rules, in `services/` |
+| `WorkersError`, `PausedWithoutDecision`, `MalformedReport`, `ResultNotJson`, `NoResult`, `OutOfMemory`, `ChildKilled`, `NodeTimedOut` | errors, in `errors/` |
 
 These are importable from `modules.workers`, which loads no LangGraph. The runner, the report
-file and the parent watch are imported by their file paths.
+file, the parent watch, the worker loop, the launcher and `read_oom_kills` are imported by
+their file paths.
 
 Extending it: the runner takes the `ErrorClassifier` from `modules.retry`, so a different way
-of classifying a node's exception is a new class behind that protocol.
+of classifying a node's exception is a new class behind that protocol. A different way to run
+the child (a container, a remote sandbox) is a new `ChildLauncher` returning a `ChildProcess`.

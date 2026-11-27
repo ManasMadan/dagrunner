@@ -17,6 +17,9 @@ knows what a run, a workflow or a worker is. A module under `modules/` may impor
 - `database/`: the engine, the declarative base, the shared JSON codecs and the transaction
   (`UnitOfWork`, `SqlUnitOfWork`). The tables themselves belong to the modules.
 
-The process helpers (`process/`) arrive with the task that first needs them. A `core` package uses the same role
+- `process/`: `ShutdownFlag` and the SIGTERM handler that sets it, and `HealthFile`, which a
+  process without an HTTP port touches for its container's health check.
+
+A `core` package uses the same role
 folder names a module does where it needs one (`errors/`, `protocols/`, `dto/`) and keeps its
 adapters as flat files, because it is infrastructure rather than a feature.

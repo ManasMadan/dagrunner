@@ -15,11 +15,12 @@ from psycopg import sql
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.rabbitmq import RabbitMqContainer
 
+from apps.platform import Platform
 from apps.postgres_unit_of_work import PostgresUnitOfWork, make_uow_factory
 from core.database.engine import create_engine_for
 from tests.support.database import admin, alembic_config, database_name, with_database
 from tests.support.fakes import FakeClock
-from tests.support.platform import Platform, start_platform
+from tests.support.platform import start_platform
 from tests.support.rabbit import RabbitManagement
 
 RABBIT_IMAGE = "rabbitmq:4.4-management"
@@ -153,9 +154,7 @@ def clock() -> FakeClock:
 
 
 @pytest.fixture
-def platform(
-    uow_factory: Callable[[], PostgresUnitOfWork], clock: FakeClock, rabbit_url: str
-) -> Iterator[Platform]:
-    """The operations on the test's database and vhost, with the sample workflows registered."""
-    with start_platform(uow_factory, clock, rabbit_url) as built:
+def platform(db_url: str, clock: FakeClock, rabbit_url: str) -> Iterator[Platform]:
+    """The apps' platform on the test's database and vhost, with the sample workflows registered."""
+    with start_platform(db_url, clock, rabbit_url) as built:
         yield built

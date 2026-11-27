@@ -7,6 +7,7 @@ from datetime import datetime
 import pytest
 from sqlalchemy.orm import Session
 
+from apps.platform import Platform
 from apps.postgres_unit_of_work import PostgresUnitOfWork
 from core.types import RunId
 from modules.dispatch import AdmitRuns
@@ -18,7 +19,6 @@ from modules.workflows import RegisterWorkflows
 from modules.workflows.workflows_module import build_register_workflows
 from tests.support.meeting import Meeting
 from tests.support.moves import queue_run, read
-from tests.support.platform import Platform
 from tests.support.registration import DEFAULTS, POOLS, WORKFLOWS
 
 pytestmark = pytest.mark.integration
