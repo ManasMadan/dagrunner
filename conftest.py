@@ -4,17 +4,26 @@ import shutil
 import subprocess
 import uuid
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
 import pytest
+from alembic import command
+from langgraph.checkpoint.postgres import PostgresSaver
+from psycopg import sql
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.rabbitmq import RabbitMqContainer
 
+from apps.postgres_unit_of_work import PostgresUnitOfWork, make_uow_factory
+from core.database.engine import create_engine_for
+from tests.support.database import admin, alembic_config, database_name, with_database
+from tests.support.fakes import FakeClock
 from tests.support.rabbit import RabbitManagement
 
 RABBIT_IMAGE = "rabbitmq:4.4-management"
 MANAGEMENT_PORT = 15672
+TEMPLATE = "dagrunner_template"
 
 type Git = Callable[..., str]
 
@@ -90,3 +99,53 @@ def rabbit_url(rabbitmq: RabbitMqContainer, rabbit_management: RabbitManagement)
     port = rabbitmq.get_exposed_port(rabbitmq.port)
     yield f"amqp://{rabbitmq.username}:{rabbitmq.password}@{host}:{port}/{quoted}"
     rabbit_management.request("DELETE", f"/vhosts/{quoted}")
+
+
+@pytest.fixture(scope="session")
+def template_url(postgres_url: str) -> str:
+    """Build, once, a database holding our migrated tables and LangGraph's checkpoint tables."""
+    admin(postgres_url, sql.SQL("CREATE DATABASE {}").format(sql.Identifier(TEMPLATE)))
+    url = with_database(postgres_url, TEMPLATE)
+    command.upgrade(alembic_config(url), "head")
+    with PostgresSaver.from_conn_string(url) as saver:
+        saver.setup()
+    return url
+
+
+def fresh_database(postgres_url: str, template: str) -> Iterator[str]:
+    """Create a database from `template`, yield its URL, then drop it."""
+    name = f"test_{uuid.uuid4().hex}"
+    admin(
+        postgres_url,
+        sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
+            sql.Identifier(name), sql.Identifier(template)
+        ),
+    )
+    yield with_database(postgres_url, name)
+    admin(postgres_url, sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
+
+
+@pytest.fixture
+def db_url(postgres_url: str, template_url: str) -> Iterator[str]:
+    """Give each test its own database, cloned from the template, and drop it afterwards."""
+    yield from fresh_database(postgres_url, database_name(template_url))
+
+
+@pytest.fixture
+def empty_db_url(postgres_url: str) -> Iterator[str]:
+    """Give a test a database with no tables at all, and drop it afterwards."""
+    yield from fresh_database(postgres_url, "template0")
+
+
+@pytest.fixture
+def uow_factory(db_url: str) -> Iterator[Callable[[], PostgresUnitOfWork]]:
+    """Units of work on the test's own database."""
+    engine = create_engine_for(db_url)
+    yield make_uow_factory(engine)
+    engine.dispose()
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    """A clock that only moves when the test moves it."""
+    return FakeClock(datetime(2026, 11, 27, 9, 0, tzinfo=UTC))

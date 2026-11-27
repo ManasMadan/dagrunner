@@ -14,8 +14,9 @@ knows what a run, a workflow or a worker is. A module under `modules/` may impor
 
 - `broker/`: how a run reaches a worker. The run message, the `Producer` and `Consumer`
   protocols, the queue names, and the RabbitMQ adapters behind them.
+- `database/`: the engine, the declarative base, the shared JSON codecs and the transaction
+  (`UnitOfWork`, `SqlUnitOfWork`). The tables themselves belong to the modules.
 
-The package that talks to Postgres (`database/`) and the process helpers (`process/`) arrive
-with the tasks that first need them. A `core` package uses the same role
+The process helpers (`process/`) arrive with the task that first needs them. A `core` package uses the same role
 folder names a module does where it needs one (`errors/`, `protocols/`, `dto/`) and keeps its
 adapters as flat files, because it is infrastructure rather than a feature.

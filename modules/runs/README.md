@@ -22,8 +22,39 @@ For now it holds the run's values and the run machine:
 - `machines/run_machine.py`: `RUN_MACHINE`, the run's whole lifecycle, eleven states and
   sixteen events. It is the only place that says where an event leads; nothing assigns a
   state.
-- `errors/base_error.py`: `RunsError`, the base of every error an operation on runs raises,
-  so a caller can catch them as one.
+- `errors/`: `RunsError`, the base of every error an operation on runs raises, so a caller
+  can catch them as one; `DuplicateIdempotencyKey` and `DuplicateScheduleTick`, which the run
+  repository raises.
+- `models/`: the `runs`, `run_steps`, `approvals` and `state_history` tables (`RunModel`,
+  `RunStepModel`, `ApprovalModel`, `StateHistoryModel`).
+- `repositories/`: `PostgresRunRepository`, `PostgresRunStepRepository`,
+  `PostgresApprovalRepository` and `PostgresHistoryRepository`, each behind its protocol in
+  `protocols/`, and `run_codecs.py` for the JSON columns. They return the DTOs above, never a
+  model.
+- `protocols/`: the four repository protocols and `RunsUnitOfWork` (`runs`, `steps`,
+  `approvals`, `history`, `workflows`) with `RunsUnitOfWorkFactory`; `RunFilter` in `dto/` says
+  which runs a listing returns.
+
+What the run repository promises:
+
+- A state change is one guarded `UPDATE ... WHERE state = <expected>`, and also
+  `AND segment = <n>` when a segment is given. `transition` returns None when the guard failed,
+  which is how the loser of a race finds out. Only the transitioner calls it.
+- `update_owned` writes a running run's progress and heartbeat only while it is `running` in
+  the caller's segment, so a worker presumed dead changes nothing.
+- The `select_*` methods take the oldest rows first with `FOR UPDATE SKIP LOCKED`, so two
+  schedulers never pick the same run.
+- `insert` runs inside a savepoint. The unique indexes on (`tenant_id`, `idempotency_key`) and
+  on (`workflow_name`, `schedule_name`, `schedule_fire_at`) for cron runs settle races, and a
+  duplicate raises `DuplicateIdempotencyKey` or `DuplicateScheduleTick` by the index's name
+  while the caller's transaction carries on.
+- `list` pages on the run ID, which is a UUIDv7 and so creation order.
+- Reads of runs refresh the session's copy of each row, because a guarded update earlier in the
+  same unit of work may have changed it. Steps, approvals and history are never changed after
+  they are written.
+- An error on a run or a step is stored as the five fields of `BaseError` and comes back as a
+  plain `BaseError` with those fields, which compares equal to the one stored. The subclass it
+  was raised as is not kept: nothing after the fact needs more than the five fields.
 
 The dataclasses are frozen, but only shallowly. A field typed `Mapping` or holding JSON is
 still a plain `dict` underneath, and because of those fields the values cannot be hashed. No
@@ -34,9 +65,13 @@ raises `InvalidEntity` when its `node` and its error's `node` are both set and d
 `RunUpdate` has no `state` key on purpose. A run's state only changes by firing an event on the
 run machine through the transitioner.
 
-Everything above is importable from `modules.runs`, which loads no heavy library.
+The values, the errors, `RunFilter` and the protocols are importable from `modules.runs`, which
+loads no heavy library. Models and repositories are
+imported by their file path.
 
 Extending it: a new command on a run is a new `RunEvent` member, a new row in
 `run_machine.py` and a new operation in `services/` that fires it; then `make state-docs`. A
-new column is a new field on `Run` and, if an event may set it, a new key on `RunUpdate`. A new
+new column is a new field on `Run`, a column on `RunModel`, a new migration and, if an event
+may set it, a new key on `RunUpdate` (a JSON column also gets an adapter in `run_codecs.py`). A
+new query is a method on the protocol and on its Postgres class. A new
 kind of segment ending is a new DTO added to one of the two unions.

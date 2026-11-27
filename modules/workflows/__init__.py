@@ -22,6 +22,12 @@ from modules.workflows.errors import (
     WorkflowsError,
     WorkflowVersionNotAvailable,
 )
+from modules.workflows.protocols import (
+    ScheduleRepository,
+    WorkflowRepository,
+    WorkflowsUnitOfWork,
+    WorkflowsUnitOfWorkFactory,
+)
 from modules.workflows.schemas.workflow_file import WorkflowFile
 from modules.workflows.services.build_snapshot import build_snapshot
 from modules.workflows.services.load_pools import load_pools
@@ -53,13 +59,17 @@ __all__ = [
     "RunConcurrency",
     "Schedule",
     "ScheduleEntry",
+    "ScheduleRepository",
     "StepRuleCode",
     "StepRuleViolation",
     "WorkflowAlreadyRegistered",
     "WorkflowFile",
+    "WorkflowRepository",
     "WorkflowSnapshot",
     "WorkflowVersionNotAvailable",
     "WorkflowsError",
+    "WorkflowsUnitOfWork",
+    "WorkflowsUnitOfWorkFactory",
     "build_snapshot",
     "discover_workflows",
     "get_builder",

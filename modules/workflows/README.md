@@ -73,6 +73,15 @@ makes it.
 as an edge to `__end__`, so its real targets are missing from the shape and its hash. Pass the
 list, as section 7 does: `add_conditional_edges("draft", after_draft, ["approval", "send"])`.
 
+The `workflow_versions` and `schedules` tables belong here too (`WorkflowVersionModel`,
+`ScheduleModel` in `models/`), because registration writes both. `PostgresWorkflowRepository`
+(`get`, `latest`, `insert`, `all`) and `PostgresScheduleRepository` (`for_workflow`, `upsert`,
+`delete`, `select_due` with `FOR UPDATE SKIP LOCKED`, `set_next_fire`) sit in `repositories/`
+behind `WorkflowRepository` and `ScheduleRepository` in `protocols/`, which also holds
+`WorkflowsUnitOfWork` and its factory type. A snapshot is written once and never changed; its
+`settings` column holds everything but its name, version and hashes, which have their own
+columns (`repositories/snapshot_codec.py`).
+
 The registry is one module-level dict in `services/workflow_registry.py`. Each process imports
 its workflows once, at start-up, so there is nothing to reset; tests register under names no
 other test uses.

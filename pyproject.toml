@@ -20,6 +20,7 @@ dependencies = [
     "pyyaml>=6",
     "structlog>=26.1",
     "uvicorn>=0.54",
+    "alembic>=1.20",
 ]
 
 [tool.uv]
@@ -112,7 +113,7 @@ reportUnusedCallResult = false
 # not apply it to regular sub-packages such as langgraph.graph. The types are still read from
 # LangGraph's source and checked in full; this only drops the "stub file not found" report.
 reportMissingTypeStubs = false
-include = ["conftest.py", "core", "modules", "external", "scripts", ".githooks", ".claude/hooks", "tests"]
+include = ["conftest.py", "core", "modules", "apps", "external", "migrations", "scripts", ".githooks", ".claude/hooks", "tests"]
 # The hook folders are not packages: their modules import each other by bare name, the way
 # they run.
 extraPaths = [".githooks", ".claude/hooks"]
@@ -128,12 +129,9 @@ extend_exclude = ["\\.claude/hooks"]
 # imported from tests and conftest.py. Excluding the tests instead would hide which
 # dependencies they need, and in this commit only tests import LangGraph at all.
 DEP004 = ["pytest", "testcontainers"]
-# psycopg is never imported by name: it is the driver under the LangGraph checkpointer, and
-# the [binary] extra ships libpq so no system library is needed.
-DEP002 = ["psycopg"]
 
 [tool.pytest.ini_options]
-testpaths = ["core", "modules", "external", "scripts", ".githooks", ".claude/hooks", "tests"]
+testpaths = ["core", "modules", "apps", "external", "scripts", ".githooks", ".claude/hooks", "tests"]
 pythonpath = [".", ".githooks", ".claude/hooks"]
 markers = [
     "integration: needs Docker (Postgres, RabbitMQ)",
@@ -143,7 +141,7 @@ markers = [
 addopts = "--import-mode=importlib --strict-markers -m 'not integration and not e2e and not fuzz'"
 
 [tool.coverage.run]
-source = ["core", "modules", "external", "scripts", ".githooks", ".claude/hooks"]
+source = ["core", "modules", "apps", "external", "migrations", "scripts", ".githooks", ".claude/hooks"]
 omit = ["*/tests/*"]
 branch = true
 patch = ["subprocess", "_exit"]
