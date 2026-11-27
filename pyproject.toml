@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Runs agentic workflows, written as LangGraph graphs, durably on worker pools."
 requires-python = ">=3.14"
 dependencies = [
+    "httpx>=0.29",
     "langchain-core>=1.8",
     "langgraph>=1.2",
     "langgraph-checkpoint-postgres>=3.2",
@@ -141,3 +142,6 @@ sigterm = true
 [tool.coverage.report]
 fail_under = 100
 show_missing = true
+# Role folders such as services/ have no __init__.py; without this, a file there that no test
+# imports would be left out of the report instead of showing as 0%.
+include_namespace_packages = true
