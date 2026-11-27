@@ -26,7 +26,9 @@ It holds the run's values, the run machine, the transitioner and the operations 
 - `errors/`: `RunsError`, the base of every error an operation on runs raises, so a caller can catch
   them as one; `DuplicateIdempotencyKey` and `DuplicateScheduleTick`, which the run repository
   raises; `IdempotencyConflict` (a key used again for a different request), `RunNotFound`,
-  `DispatchedWithoutTime` (a dispatched run with no dispatch time, which a claim refuses), and
+  `DispatchedWithoutTime` (a dispatched run with no dispatch time, which a claim refuses),
+  `AwaitingWithoutRequest` (a run awaiting approval with no request, which a decision refuses),
+  `RunMovedUnderLock` (a guarded update that changed no row although the run was locked), and
   `ResultTooLarge`, the permanent error a run fails with when its final state is over the result cap.
 - `services/`: the `Transitioner`, the only caller of the repository's guarded `transition`.
   `fire(uow, run, event, update, detail=..., segment=...)` asks the run machine where the event
@@ -61,6 +63,21 @@ It holds the run's values, the run machine, the transitioner and the operations 
   `admit(workflow_name)` when the run left "in progress"; a failure in either is logged and passed
   over, because the scheduler's backup job admits and dispatches anyway. `pinned_snapshot` reads the run's
   workflow version, raising `UnknownVersion` when it is missing.
+- `services/`, the three commands a person gives a run. Each reads the run `FOR UPDATE`, so two
+  callers go one after the other and the second meets the new state; `fired_under_lock` turns the
+  transitioner's None, which a held lock rules out, into `RunMovedUnderLock`. `DecideApproval`
+  fires `approve` (storing the decision as `resume`, for the next segment to hand the graph) or
+  `reject` (which ends the run; the graph is never resumed), clears the request, and writes an
+  `ApprovalRecord` from it. A run awaiting approval with no request raises
+  `AwaitingWithoutRequest` before any event is fired; of an approve and a reject at once exactly one is recorded and the
+  other gets `InvalidTransition`. `CancelRun` fires `request_cancel` on a `running` run, whose
+  worker then confirms, and `cancel` on any other unfinished one, clearing any approval request so a
+  cancelled run shows no gate left to decide. `ReplayRun` fires `replay` on a
+  `failed` run, clearing its error, `finished_at` and attempt counts and keeping its pool and next
+  nodes, so the graph resumes at the failed node. A state that does not allow the command raises
+  `InvalidTransition`, an unknown run `RunNotFound`. After the commit an approve and a replay call
+  `dispatch()` and a cancel calls `admit(workflow_name)`; a failure there is logged and passed
+  over, as in `CompleteSegment`.
 - `models/`: the `runs`, `run_steps`, `approvals` and `state_history` tables (`RunModel`,
   `RunStepModel`, `ApprovalModel`, `StateHistoryModel`).
 - `repositories/`: `PostgresRunRepository`, `PostgresRunStepRepository`,

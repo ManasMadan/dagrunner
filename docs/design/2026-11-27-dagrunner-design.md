@@ -306,7 +306,7 @@ There are two machines: the run, and the worker's supervision of one segment. No
 | `retry_due` | retry_wait | ready | the due-retries job | clears `retry_at` |
 | `approve` | awaiting_approval | ready | `DecideApproval` | `resume` (the decision), clears `approval_request` |
 | `reject` | awaiting_approval | rejected | `DecideApproval` | `finished_at`, clears `approval_request` |
-| `cancel` | queued, ready, dispatched, retry_wait, awaiting_approval | cancelled | `CancelRun` | `finished_at` |
+| `cancel` | queued, ready, dispatched, retry_wait, awaiting_approval | cancelled | `CancelRun` | `finished_at`, clears `approval_request` |
 | `replay` | failed | ready | `ReplayRun` | clears `error`, `finished_at` and the attempt counts |
 
 A dead worker fires the same `schedule_retry` or `fail` as any other failure, with the error `worker_lost`.

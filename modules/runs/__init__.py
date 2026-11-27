@@ -32,11 +32,13 @@ from modules.runs.enums.run_state import (
 from modules.runs.enums.step_outcome import StepOutcome
 from modules.runs.enums.trigger import Trigger
 from modules.runs.errors import (
+    AwaitingWithoutRequest,
     DispatchedWithoutTime,
     DuplicateIdempotencyKey,
     DuplicateScheduleTick,
     IdempotencyConflict,
     ResultTooLarge,
+    RunMovedUnderLock,
     RunNotFound,
     RunsError,
 )
@@ -52,11 +54,14 @@ from modules.runs.protocols import (
     StateChangeListener,
 )
 from modules.runs.repositories.run_codecs import dump_error, load_error
+from modules.runs.services.cancel_run_service import CancelRun
 from modules.runs.services.claim_run_service import ClaimRun
 from modules.runs.services.complete_segment_service import CompleteSegment
+from modules.runs.services.decide_approval_service import DecideApproval
 from modules.runs.services.event_for import event_for
 from modules.runs.services.heartbeat_run_service import HeartbeatRun
 from modules.runs.services.history_listener import HistoryListener
+from modules.runs.services.replay_run_service import ReplayRun
 from modules.runs.services.run_creator import RunCreator
 from modules.runs.services.submit_run_service import SubmitRun
 from modules.runs.services.transitioner import Transitioner
@@ -69,9 +74,12 @@ __all__ = [
     "ApprovalRecord",
     "ApprovalRepository",
     "ApprovalRequest",
+    "AwaitingWithoutRequest",
+    "CancelRun",
     "Cancelled",
     "ClaimRun",
     "CompleteSegment",
+    "DecideApproval",
     "DispatchedWithoutTime",
     "DuplicateIdempotencyKey",
     "DuplicateScheduleTick",
@@ -86,12 +94,14 @@ __all__ = [
     "Paused",
     "Progress",
     "Released",
+    "ReplayRun",
     "ResultTooLarge",
     "Run",
     "RunCreatedListener",
     "RunCreator",
     "RunEvent",
     "RunFilter",
+    "RunMovedUnderLock",
     "RunNotFound",
     "RunRepository",
     "RunState",

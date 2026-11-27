@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 from apps.postgres_unit_of_work import PostgresUnitOfWork
 from core.types import JsonObject, TenantId, new_run_id
-from modules.runs import Run, RunEvent, RunUpdate, StateChange, Transitioner
+from modules.runs import ApprovalRequest, Run, RunEvent, RunUpdate, StateChange, Transitioner
 from tests.support.builders import new_run
 from tests.support.fakes import FakeClock
 
@@ -59,6 +59,12 @@ class RunStates:
     ) -> Run:
         """A run claimed for segment 1 by worker `w1`."""
         return self.claimed(self.dispatched(workflow, pool, nodes))
+
+    def paused(self, payload: JsonObject | None = None) -> Run:
+        """A `gated` run waiting for approval at its `gate` node since now."""
+        request = ApprovalRequest("gate", payload or {"draft": "hello"}, self._clock.now())
+        running = self.running("gated")
+        return self.fire(running, RunEvent.PAUSE_FOR_APPROVAL, {"approval_request": request})
 
     def at_nodes(self, run: Run, nodes: tuple[str, ...]) -> Run:
         """Record `nodes` as running since now, as the segment runner does."""
