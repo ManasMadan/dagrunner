@@ -6,7 +6,7 @@
 
 **Tech Stack:** Python 3.14, uv, FastAPI, SQLAlchemy ORM + Alembic, PostgreSQL 18, RabbitMQ 4.4 (pika), LangGraph + LangChain, structlog, OpenTelemetry, croniter, httpx, pydantic-settings, pytest + testcontainers, Schemathesis, ruff, basedpyright, deptry, Docker Compose.
 
-**Spec:** `docs/superpowers/specs/2026-11-27-dagrunner-design.md`. Section numbers below (§) refer to it. Read it first; this plan does not repeat its reasoning.
+**Spec:** `docs/design/2026-11-27-dagrunner-design.md`. Section numbers below (§) refer to it. Read it first; this plan does not repeat its reasoning.
 
 ## Global Constraints
 
@@ -380,7 +380,7 @@ def test_doctor_prints_each_check_and_exits_1_when_one_fails(capsys): ...   # pr
 
 - [ ] **Step 2: Implement**
 
-- **Commit messages.** Types `build`, `chore`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `test`. Scopes: `core`, `apps`, each module under `modules/` (`retry`, `history`, `workflows`, `runs`, `dispatch`, `schedules`, `graph`, `workers`, `llm`, `telemetry`), and `repo`, `deps`, `docs`, `claude`, `githooks`, `scripts`, `docker`, `migrations`, `tests`, `external`, `managers`. `workflows` covers both the module and the YAML folder. The hook keeps its own list; tooling has no app constants. The first line is at most 100 characters and does not end with a period. A line starting `Merge ` passes.
+- **Commit messages.** Types `build`, `chore`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `test`. Scopes: `core`, `apps`, each module under `modules/` (`retry`, `workflows`, `runs`, `dispatch`, `schedules`, `graph`, `workers`, `llm`, `telemetry`), and `repo`, `deps`, `docs`, `claude`, `githooks`, `scripts`, `docker`, `migrations`, `tests`, `external`, `managers`. `workflows` covers both the module and the YAML folder. The hook keeps its own list; tooling has no app constants. The first line is at most 100 characters and does not end with a period. A line starting `Merge ` passes.
 - **`pre_commit.py`.** Takes the staged `.py` files. It refuses if any of them also has unstaged changes, because re-staging would commit those too. Otherwise it runs `ruff format` and `ruff check --fix` on them, stages them again, and fails if ruff or `find_suppressions` still reports anything.
 - **`find_suppressions`.** Comments are read with `tokenize` and skip markers with `ast`, so the same words inside a string are never flagged.
 - **Launchers.** `.githooks/pre-commit` and `.githooks/commit-msg` are two-line scripts that `exec uv run python` the module beside them, because git needs those exact file names.

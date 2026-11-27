@@ -13,5 +13,5 @@ paths:
   (which protocol a new class implements). Keep it short and true to the code.
 - `docs/state-machines.md` and `openapi.json` are generated (`make state-docs`,
   `make openapi`); change the source and regenerate.
-- The spec and the plan in `docs/superpowers/` are the record of the design: change them
-  only when the design changes, and say so in the commit.
+- The spec in `docs/design/` and the plan in `docs/plans/` are the record of the design:
+  change them only when the design changes, and say so in the commit.

@@ -1,8 +1,8 @@
 # dagrunner
 
 dagrunner runs agentic workflows, written as LangGraph graphs, durably on worker pools.
-The design is `docs/superpowers/specs/2026-11-27-dagrunner-design.md`; the build order is
-`docs/superpowers/plans/2026-11-27-dagrunner.md`.
+The design is `docs/design/2026-11-27-dagrunner-design.md`; the build order is
+`docs/plans/2026-11-27-dagrunner.md`.
 
 ## Commands
 
