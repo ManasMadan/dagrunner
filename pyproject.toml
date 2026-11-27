@@ -33,9 +33,9 @@ line-length = 100
 target-version = "py314"
 # ruff formats Python blocks inside Markdown too; the plan and spec quote code as written.
 extend-exclude = ["docs"]
-# The hook folder holds modules that import each other by bare name; listing it here makes
+# The hook folders hold modules that import each other by bare name; listing them here makes
 # isort sort those imports as first-party.
-src = [".", ".githooks"]
+src = [".", ".githooks", ".claude/hooks"]
 
 [tool.ruff.lint]
 select = [
@@ -86,6 +86,7 @@ pydantic_settings.msg = "Only core/config, the apps, external and the managers r
 # file names in this checkout, so S603's warning about untrusted input does not apply. Each
 # tool is still resolved to its full path (S607 stays on).
 ".githooks/**" = ["S603"]
+".claude/hooks/**" = ["S603"]
 
 [tool.basedpyright]
 typeCheckingMode = "strict"
@@ -100,13 +101,16 @@ reportUnusedCallResult = false
 # not apply it to regular sub-packages such as langgraph.graph. The types are still read from
 # LangGraph's source and checked in full; this only drops the "stub file not found" report.
 reportMissingTypeStubs = false
-include = ["conftest.py", "core", "modules", "scripts", ".githooks", "tests"]
-# The hook folder is not a package: its modules import each other by bare name, the way
+include = ["conftest.py", "core", "modules", "scripts", ".githooks", ".claude/hooks", "tests"]
+# The hook folders are not packages: their modules import each other by bare name, the way
 # they run.
-extraPaths = [".githooks"]
+extraPaths = [".githooks", ".claude/hooks"]
 
 [tool.deptry]
 known_first_party = ["core", "modules", "apps", "managers", "external", "scripts"]
+# The Claude Code hooks use the standard library only and import each other by bare name,
+# which deptry would read as missing packages.
+extend_exclude = ["\\.claude/hooks"]
 
 [tool.deptry.per_rule_ignores]
 # Tests sit next to the code, so deptry cannot tell them apart; these dev tools are only
@@ -118,8 +122,8 @@ DEP004 = ["pytest", "testcontainers"]
 DEP002 = ["psycopg"]
 
 [tool.pytest.ini_options]
-testpaths = ["core", "modules", "scripts", ".githooks", "tests"]
-pythonpath = [".", ".githooks"]
+testpaths = ["core", "modules", "scripts", ".githooks", ".claude/hooks", "tests"]
+pythonpath = [".", ".githooks", ".claude/hooks"]
 markers = [
     "integration: needs Docker (Postgres, RabbitMQ)",
     "e2e: runs the services as subprocesses against real containers",
@@ -128,7 +132,7 @@ markers = [
 addopts = "--import-mode=importlib --strict-markers -m 'not integration and not e2e and not fuzz'"
 
 [tool.coverage.run]
-source = ["core", "modules", "scripts", ".githooks"]
+source = ["core", "modules", "scripts", ".githooks", ".claude/hooks"]
 omit = ["*/tests/*"]
 branch = true
 patch = ["subprocess", "_exit"]
