@@ -103,6 +103,11 @@ def bind_context(**fields: str | int) -> None:
     structlog.contextvars.bind_contextvars(**fields)
 
 
+def unbind_context(*keys: str) -> None:
+    """Stop adding these fields to the lines logged from this context, such as `node`."""
+    structlog.contextvars.unbind_contextvars(*keys)
+
+
 def clear_context() -> None:
     """Drop every field bound with `bind_context` in this context."""
     structlog.contextvars.clear_contextvars()

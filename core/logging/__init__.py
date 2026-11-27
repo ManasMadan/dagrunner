@@ -6,6 +6,7 @@ from core.logging.logger import (
     clear_context,
     configure_logging,
     setup_logger,
+    unbind_context,
 )
 from core.logging.protocols import Logger
 
@@ -16,4 +17,5 @@ __all__ = [
     "clear_context",
     "configure_logging",
     "setup_logger",
+    "unbind_context",
 ]

@@ -1,0 +1,5 @@
+name: faulty_fan
+version: 1
+description: Run a, then send and b in one step, with a fault point in send.
+defaults:
+  runs_on: 1c0.5m

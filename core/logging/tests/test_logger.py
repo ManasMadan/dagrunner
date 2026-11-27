@@ -5,7 +5,13 @@ from datetime import datetime, timedelta
 import pytest
 from pydantic import TypeAdapter
 
-from core.logging import bind_context, clear_context, configure_logging, setup_logger
+from core.logging import (
+    bind_context,
+    clear_context,
+    configure_logging,
+    setup_logger,
+    unbind_context,
+)
 
 JSON_OBJECT = TypeAdapter(dict[str, object])
 
@@ -87,3 +93,16 @@ def test_a_bound_logger_adds_its_fields_at_every_level(capsys: pytest.CaptureFix
     critical = last_line(capsys)
     assert (error["level"], error["segment"], error["pool"]) == ("error", 2, "2c2m")
     assert (critical["level"], critical["segment"], critical["logger"]) == ("critical", 2, "x")
+
+
+def test_unbound_fields_are_not_logged_and_the_rest_stay(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Unbinding `node` and `attempt` keeps `run_id` on the lines that follow."""
+    bind_context(run_id="r1", node="draft", attempt=2)
+    unbind_context("node", "attempt")
+    setup_logger("x").info("between_nodes")
+    line = last_line(capsys)
+    assert line["run_id"] == "r1"
+    assert "node" not in line
+    assert "attempt" not in line

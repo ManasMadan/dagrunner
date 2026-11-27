@@ -1,0 +1,5 @@
+name: faulty
+version: 1
+description: Run a, then send, which has the fault point after_send, then c.
+defaults:
+  runs_on: 1c0.5m

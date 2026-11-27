@@ -1,0 +1,5 @@
+name: progressing
+version: 1
+description: Run count, which reports its progress.
+defaults:
+  runs_on: 1c0.5m

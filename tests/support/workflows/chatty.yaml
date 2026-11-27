@@ -1,0 +1,5 @@
+name: chatty
+version: 1
+description: Run talk, which logs a line, then a.
+defaults:
+  runs_on: 1c0.5m

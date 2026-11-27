@@ -14,6 +14,8 @@
     "3000": { "label": "Grafana" },
     "15672": { "label": "RabbitMQ management" }
   },
+  // A real PID 1 reaps orphaned processes, such as a segment child whose worker was killed.
+  "init": true,
   "postCreateCommand": "make setup",
   "customizations": {
     "vscode": {

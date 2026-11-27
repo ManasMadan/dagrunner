@@ -12,12 +12,19 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Protocol, TypedDict
 
+from langgraph.func import task
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
+from core.logging import setup_logger
+from core.types import JsonObject
+from modules.graph.services.report_progress import report_progress
+from modules.graph.services.run_context import run_context
 from modules.workflows import workflow
 
-APPROVAL_PAYLOAD = {"question": "carry on?"}
+logger = setup_logger(__name__)
+
+APPROVAL_PAYLOAD: JsonObject = {"question": "carry on?"}
 
 
 class Decision(TypedDict, total=False):
@@ -36,6 +43,7 @@ class Sample(TypedDict, total=False):
     attempts_file: str
     succeed_on_attempt: int
     decision: Decision
+    scores: list[float]
 
 
 class Node(Protocol):
@@ -116,6 +124,45 @@ def wait(state: Sample) -> Sample:
     return {"ran": ["wait"]}
 
 
+def send(state: Sample) -> Sample:
+    """Stand in for a side effect, then pass the `after_send` fault point."""
+    run_context().fault_point("after_send")
+    return {"ran": ["send"]}
+
+
+def count(state: Sample) -> Sample:
+    """Wait `wait_s` seconds, then report that it is half done, for a test to read off the run."""
+    time.sleep(state.get("wait_s", 0.0))
+    report_progress(1, 2, "half")
+    return {"ran": ["count"]}
+
+
+def not_json(state: Sample) -> Sample:
+    """Leave a score that JSON cannot hold in the state.
+
+    The NaN sits in a list because the checkpointer stores a bare number as JSON, which refuses
+    it, while it stores a list in its binary format, which keeps it.
+    """
+    return {"ran": ["not_json"], "scores": [float("nan")]}
+
+
+@task
+def unit(name: str) -> str:
+    """A unit of work inside a node, saved when it finishes."""
+    return name
+
+
+def work(state: Sample) -> Sample:
+    """Do its work through a task, so the stream carries the task's own events too."""
+    return {"ran": [unit("work").result()]}
+
+
+def talk(state: Sample) -> Sample:
+    """Log a line, so a test can see what the log context gives a node."""
+    logger.info("inside_node")
+    return {"ran": ["talk"]}
+
+
 @workflow("linear", version=1)
 def build_linear() -> object:
     """Run a, b and c on 1c0.5m."""
@@ -176,3 +223,63 @@ def build_versioned_1() -> object:
 def build_versioned_2() -> object:
     """Version 2 adds c after b, so its shape differs from version 1."""
     return chain(["a", "b", "c"])
+
+
+@workflow("faulty", version=1)
+def build_faulty() -> object:
+    """Run a, then send, which has the fault point `after_send`, then c."""
+    return chain(["a", "send", "c"], {"send": send})
+
+
+@workflow("progressing", version=1)
+def build_progressing() -> object:
+    """Run count, which reports its progress."""
+    return chain(["count"], {"count": count})
+
+
+@workflow("two_gates", version=1)
+def build_two_gates() -> object:
+    """Run a, then two gates in one step, which both pause."""
+    g = sample_graph()
+    g.add_node("a", record("a"))
+    g.add_node("g1", gate)
+    g.add_node("g2", gate)
+    g.add_edge(START, "a")
+    g.add_edge("a", "g1")
+    g.add_edge("a", "g2")
+    g.add_edge("g1", END)
+    g.add_edge("g2", END)
+    return g
+
+
+@workflow("unstorable", version=1)
+def build_unstorable() -> object:
+    """Run a, then not_json, which leaves a value in the state that JSON cannot hold."""
+    return chain(["a", "not_json"], {"not_json": not_json})
+
+
+@workflow("tasked", version=1)
+def build_tasked() -> object:
+    """Run work, which calls the task unit."""
+    return chain(["work"], {"work": work})
+
+
+@workflow("faulty_fan", version=1)
+def build_faulty_fan() -> object:
+    """Run a, then send and b in one step, so send's fault point fires on a pool thread."""
+    g = sample_graph()
+    g.add_node("a", record("a"))
+    g.add_node("send", send)
+    g.add_node("b", record("b"))
+    g.add_edge(START, "a")
+    g.add_edge("a", "send")
+    g.add_edge("a", "b")
+    g.add_edge("send", END)
+    g.add_edge("b", END)
+    return g
+
+
+@workflow("chatty", version=1)
+def build_chatty() -> object:
+    """Run talk, which logs a line, then a."""
+    return chain(["talk", "a"], {"talk": talk})

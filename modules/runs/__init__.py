@@ -51,6 +51,7 @@ from modules.runs.protocols import (
     RunsUnitOfWorkFactory,
     StateChangeListener,
 )
+from modules.runs.repositories.run_codecs import dump_error, load_error
 from modules.runs.services.claim_run_service import ClaimRun
 from modules.runs.services.complete_segment_service import CompleteSegment
 from modules.runs.services.event_for import event_for
@@ -111,5 +112,7 @@ __all__ = [
     "SubmitRun",
     "Transitioner",
     "Trigger",
+    "dump_error",
     "event_for",
+    "load_error",
 ]

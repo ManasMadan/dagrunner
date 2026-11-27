@@ -11,3 +11,5 @@ class NotAGraph(WorkflowsError):
     """
 
     type = "not_a_graph"
+    # The builder returns the same thing on every attempt, so trying again cannot help.
+    permanent = True

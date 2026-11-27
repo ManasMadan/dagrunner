@@ -1,0 +1,5 @@
+name: tasked
+version: 1
+description: Run work, which calls a task.
+defaults:
+  runs_on: 1c0.5m

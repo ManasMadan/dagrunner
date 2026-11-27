@@ -1,0 +1,5 @@
+name: unstorable
+version: 1
+description: Run a, then not_json, which leaves a value JSON cannot hold in the state.
+defaults:
+  runs_on: 1c0.5m
