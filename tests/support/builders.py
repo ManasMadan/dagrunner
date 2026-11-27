@@ -1,10 +1,12 @@
 """Builders for DTOs with sensible values, so a test only names what it cares about."""
 
 from dataclasses import replace
+from datetime import UTC, datetime
+from uuid import UUID
 
-from core.types import TenantId
+from core.types import RunId, TenantId
 from modules.retry import RetrySettings
-from modules.runs import NewRun, Trigger
+from modules.runs import NewRun, Run, RunState, Trigger
 from modules.workflows import (
     NodeConcurrency,
     NodeSettings,
@@ -50,6 +52,45 @@ SNAPSHOT = WorkflowSnapshot(
     graph_hash="g" * 64,
     content_hash="c" * 64,
 )
+
+
+RUN = Run(
+    id=RunId(UUID("01970000-0000-7000-8000-000000000001")),
+    workflow_name="wf",
+    workflow_version=1,
+    tenant_id=TenantId("a"),
+    state=RunState.QUEUED,
+    input={"ticket": 1},
+    result=None,
+    error=None,
+    idempotency_key=None,
+    request_hash=None,
+    trigger=Trigger.API,
+    schedule_name=None,
+    schedule_fire_at=None,
+    pool=None,
+    segment_nodes=(),
+    segment=0,
+    worker_id=None,
+    heartbeat_at=None,
+    current_nodes=(),
+    step_started_at=None,
+    progress=None,
+    node_attempts={},
+    retry_at=None,
+    approval_request=None,
+    resume=None,
+    dispatched_at=None,
+    traceparent=None,
+    created_at=datetime(2026, 11, 27, 9, 0, tzinfo=UTC),
+    started_at=None,
+    finished_at=None,
+)
+
+
+def run(**overrides: object) -> Run:
+    """Return a queued `Run` of workflow `wf` for tenant `a`, with `overrides` applied."""
+    return replace(RUN, **overrides)
 
 
 def new_run(**overrides: object) -> NewRun:

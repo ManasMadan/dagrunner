@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from psycopg.errors import UniqueViolation
-from sqlalchemy import ColumnElement, Select, exists, func, select
+from sqlalchemy import ColumnElement, Select, exists, func, select, true, tuple_
 from sqlalchemy import update as sql_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import QueryableAttribute, Session
@@ -212,18 +212,25 @@ class PostgresRunRepository:
         )
         return self._session.scalars(statement).one_or_none() is not None
 
-    def select_queued(self, workflow_name: str, limit: int) -> Sequence[Run]:
-        """Lock the workflow's oldest `queued` runs."""
+    def select_queued(
+        self, workflow_name: str, limit: int, after: tuple[datetime, RunId] | None = None
+    ) -> Sequence[Run]:
+        """Lock the workflow's oldest `queued` runs, after `after` when one is given."""
         return self._locked(
             RunModel.created_at,
             limit,
             RunModel.workflow_name == workflow_name,
             RunModel.state == RunState.QUEUED,
+            created_after(after),
         )
 
-    def select_ready(self, limit: int) -> Sequence[Run]:
-        """Lock the oldest `ready` runs."""
-        return self._locked(RunModel.created_at, limit, RunModel.state == RunState.READY)
+    def select_ready(
+        self, limit: int, after: tuple[datetime, RunId] | None = None
+    ) -> Sequence[Run]:
+        """Lock the oldest `ready` runs, after `after` when one is given."""
+        return self._locked(
+            RunModel.created_at, limit, RunModel.state == RunState.READY, created_after(after)
+        )
 
     def select_due_retries(self, now: datetime, limit: int) -> Sequence[Run]:
         """Lock the `retry_wait` runs whose retry time has come."""
@@ -317,3 +324,10 @@ class PostgresRunRepository:
         if tenant_id is not None:
             query = query.where(RunModel.tenant_id == tenant_id)
         return self._session.scalars(query).one()
+
+
+def created_after(after: tuple[datetime, RunId] | None) -> ColumnElement[bool]:
+    """Keep the rows past `after` in (created_at, id) order, the order the selects page in."""
+    if after is None:
+        return true()
+    return tuple_(RunModel.created_at, RunModel.id) > tuple_(*after)

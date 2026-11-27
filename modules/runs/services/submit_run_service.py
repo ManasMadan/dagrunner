@@ -29,7 +29,7 @@ class SubmitRun:
         self,
         uow_factory: RunsUnitOfWorkFactory,
         creator: RunCreator,
-        admit: Callable[[str], None],
+        admit: Callable[..., object],
     ) -> None:
         """Keep the transaction source, the run creator and the admit call (`AdmitRuns`)."""
         self._uow_factory = uow_factory

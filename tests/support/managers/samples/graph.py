@@ -181,6 +181,18 @@ def build_limited() -> object:
     return chain(["a", "slot", "c"])
 
 
+@workflow("limited", version=2)
+def build_limited_2() -> object:
+    """Version 2 has the same shape; only its settings raise the workflow limit."""
+    return chain(["a", "slot", "c"])
+
+
+@workflow("tenant_limited", version=1)
+def build_tenant_limited() -> object:
+    """Run a, then b; its settings limit the runs in progress per tenant."""
+    return chain(["a", "b"])
+
+
 @workflow("gated", version=1)
 def build_gated() -> object:
     """Run a, then gate, which asks for approval, then c."""

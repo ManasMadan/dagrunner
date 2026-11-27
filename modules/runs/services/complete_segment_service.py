@@ -54,8 +54,8 @@ class CompleteSegment:
         retry_policy: RetryPolicy,
         clock: Clock,
         result_max_bytes: int,
-        dispatch: Callable[[], None],
-        admit: Callable[[str], None],
+        dispatch: Callable[..., object],
+        admit: Callable[..., object],
     ) -> None:
         """Keep the collaborators, the result cap, and the dispatch and admit calls."""
         self._uow_factory = uow_factory

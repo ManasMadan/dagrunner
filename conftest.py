@@ -19,6 +19,7 @@ from apps.postgres_unit_of_work import PostgresUnitOfWork, make_uow_factory
 from core.database.engine import create_engine_for
 from tests.support.database import admin, alembic_config, database_name, with_database
 from tests.support.fakes import FakeClock
+from tests.support.platform import Platform, start_platform
 from tests.support.rabbit import RabbitManagement
 
 RABBIT_IMAGE = "rabbitmq:4.4-management"
@@ -149,3 +150,12 @@ def uow_factory(db_url: str) -> Iterator[Callable[[], PostgresUnitOfWork]]:
 def clock() -> FakeClock:
     """A clock that only moves when the test moves it."""
     return FakeClock(datetime(2026, 11, 27, 9, 0, tzinfo=UTC))
+
+
+@pytest.fixture
+def platform(
+    uow_factory: Callable[[], PostgresUnitOfWork], clock: FakeClock, rabbit_url: str
+) -> Iterator[Platform]:
+    """The operations on the test's database and vhost, with the sample workflows registered."""
+    with start_platform(uow_factory, clock, rabbit_url) as built:
+        yield built

@@ -275,6 +275,28 @@ def test_the_other_selects_pick_the_rows_they_name_oldest_first(
         assert list(uow.runs.workflows_with_queued()) == ["other", "wf"]
 
 
+def test_queued_and_ready_page_on_the_creation_time_and_the_id(
+    uow_factory: RunsUnitOfWorkFactory,
+) -> None:
+    """A page starts after the last (created_at, id) of the one before, ties broken by ID."""
+    queued = sorted(
+        (put(uow_factory, RunState.QUEUED, at=at) for at in (T0, T0, T0 + timedelta(seconds=1))),
+        key=lambda run: (run.created_at, run.id),
+    )
+    ready = sorted(
+        (put(uow_factory, RunState.READY, at=at) for at in (T0, T0, T0 + timedelta(seconds=1))),
+        key=lambda run: (run.created_at, run.id),
+    )
+    with uow_factory() as uow:
+        first = uow.runs.select_queued("wf", 2)
+        after = (first[-1].created_at, first[-1].id)
+        rest = uow.runs.select_queued("wf", 2, after)
+        assert [r.id for r in [*first, *rest]] == [r.id for r in queued]
+        first = uow.runs.select_ready(2)
+        rest = uow.runs.select_ready(2, (first[-1].created_at, first[-1].id))
+        assert [r.id for r in [*first, *rest]] == [r.id for r in ready]
+
+
 def test_counts(uow_factory: RunsUnitOfWorkFactory) -> None:
     for state in RunState:
         put(uow_factory, state, update={"segment_nodes": ("a",)})

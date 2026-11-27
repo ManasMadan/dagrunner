@@ -755,7 +755,7 @@ git add -A && git commit -m "feat(workflows): add the workflow values, the setti
   - `list(filter: RunFilter, limit: int, cursor: RunId | None) -> Sequence[Run]`, with `RunFilter(workflow, state, tenant_id)` (`modules/runs/dto/run_filter_dto.py`)
   - `transition(run_id, from_state: RunState, to_state: RunState, update: RunUpdate, segment: int | None) -> Run | None`
   - `update_owned(run_id: RunId, segment: int, update: RunUpdate) -> bool`: changes the row only while it is `running` in that segment
-  - `select_queued(workflow_name, limit)`, `select_ready(limit)`, `select_due_retries(now, limit)`, `select_stale(heartbeat_before, limit)`, `select_dispatched_before(pool, before, limit)`: oldest first, `FOR UPDATE SKIP LOCKED`
+  - `select_queued(workflow_name, limit, after=None)`, `select_ready(limit, after=None)` (paging on `after: tuple[datetime, RunId]`, the last `(created_at, id)` read), `select_due_retries(now, limit)`, `select_stale(heartbeat_before, limit)`, `select_dispatched_before(pool, before, limit)`: oldest first, `FOR UPDATE SKIP LOCKED`
   - `count_in_progress(workflow_name: str, tenant_id: TenantId | None) -> int`; `count_holding_node(workflow_name: str, node: str, tenant_id: TenantId | None) -> int`
   - `workflows_with_queued() -> Sequence[str]`; `has_unfinished_schedule_run(workflow_name: str, schedule_name: str) -> bool`
 - Produces: `RunStepRepository`, `ApprovalRepository` and `HistoryRepository` (`modules/runs`), each with `append(record) -> None` and `for_run(run_id) -> Sequence[...]`; `WorkflowRepository` with `get(name, version)`, `latest(name)`, `insert(snapshot, now)`, `all()` and `ScheduleRepository` with `for_workflow(name)`, `upsert(schedule)`, `delete(workflow_name, name)`, `select_due(now, limit)`, `set_next_fire(workflow_name, name, at)` (`modules/workflows`); `LockRepository.acquire(keys: Sequence[str]) -> None` (`modules/dispatch`). Each protocol sits in its module's `protocols/` and its Postgres class in `repositories/`.
@@ -824,7 +824,7 @@ git add -A && git commit -m "feat(core): add the database layer, the models, the
 - Produces: protocols `StateChangeListener.on_change(uow: RunsUnitOfWork, change: StateChange) -> None` (`modules/runs/protocols/state_change_listener_protocol.py`) and `RunCreatedListener.on_created(uow: RunsUnitOfWork, run: Run) -> None` (`modules/runs/protocols/run_created_listener_protocol.py`); `HistoryListener` (`modules/runs/services/history_listener.py`).
 - Produces: `Transitioner(machine, listeners: Sequence[StateChangeListener], clock)` (`modules/runs/services/transitioner.py`) with `fire(uow: RunsUnitOfWork, run: Run, event: RunEvent, update: RunUpdate | None = None, *, detail: JsonObject | None = None, segment: int | None = None) -> Run | None`. It raises `InvalidTransition` when the machine forbids the event, and returns `None` when the guarded update changed no row.
 - Produces: `RegisterWorkflows(uow_factory: WorkflowsUnitOfWorkFactory, pools, defaults, clock, get_builder, shape_of)` (`modules/workflows/services/register_workflows_service.py`) with `execute(files: Sequence[Path]) -> list[WorkflowSnapshot]`.
-- Produces: `RunCreator(clock, listeners: Sequence[RunCreatedListener] = (), new_traceparent: Callable[[], str | None] | None = None)` with `create(uow: RunsUnitOfWork, new: NewRun) -> Run`, in `modules/runs/services/run_creator.py`; it is the one place a run row is made, inside the caller's transaction. `SubmitRequest(workflow, version, tenant_id, input, idempotency_key, traceparent)` and `SubmitResult(run, replayed)` in `modules/runs/dto/`; `SubmitRun(uow_factory: RunsUnitOfWorkFactory, creator: RunCreator, admit: Callable[[str], None])` with `execute(request: SubmitRequest) -> SubmitResult`, in `modules/runs/services/submit_run_service.py`.
+- Produces: `RunCreator(clock, listeners: Sequence[RunCreatedListener] = (), new_traceparent: Callable[[], str | None] | None = None)` with `create(uow: RunsUnitOfWork, new: NewRun) -> Run`, in `modules/runs/services/run_creator.py`; it is the one place a run row is made, inside the caller's transaction. `SubmitRequest(workflow, version, tenant_id, input, idempotency_key, traceparent)` and `SubmitResult(run, replayed)` in `modules/runs/dto/`; `SubmitRun(uow_factory: RunsUnitOfWorkFactory, creator: RunCreator, admit: Callable[..., object])` with `execute(request: SubmitRequest) -> SubmitResult`, in `modules/runs/services/submit_run_service.py`.
 - Produces: `UnknownWorkflow`, `UnknownVersion` (`WorkflowsError`s), `IdempotencyConflict`, `RunNotFound` (`RunsError`s), one file each; fixture helper `register_samples(uow_factory) -> None`.
 
 - [ ] **Step 1: Write the failing tests** (all `integration`)
@@ -935,7 +935,7 @@ git add -A && git commit -m "feat(core): add the RabbitMQ broker and the pool ro
 - Consumes: `Transitioner` (`modules/runs`), `DispatchUnitOfWorkFactory`, `Producer` (`core/broker`), `Router`, `pool_for_step` (`modules/workflows`).
 - Produces: `LimitDemand(key: str, limit: int, workflow_name: str, node: str | None, tenant_id: TenantId | None)` (`dto/limit_demand_dto.py`); protocol `LimitRule.demand(run: Run, snapshot: WorkflowSnapshot) -> LimitDemand | None`; the rules `WorkflowLimit`, `WorkflowTenantLimit`, `NodeLimit`, `NodeTenantLimit`, one file each in `services/`; `ADMIT_RULES` and `DISPATCH_RULES` in `dispatch_module.py`.
 - Produces: `LimitGate(rules: Sequence[LimitRule])` with `blocked_by(uow: DispatchUnitOfWork, run: Run, snapshot: WorkflowSnapshot) -> LimitDemand | None` (`None` means the run fits).
-- Produces: `AdmitRuns(uow_factory, transitioner, gate, dispatch: Callable[[], None], batch: int = 100)` with `execute(workflow_name: str | None = None) -> int` (`services/admit_runs_service.py`); `DispatchRuns(uow_factory, transitioner, gate, producer, router, clock, batch: int = 100)` with `execute() -> int` (`services/dispatch_runs_service.py`). Both return how many runs moved.
+- Produces: `AdmitRuns(uow_factory, transitioner, gate, dispatch: Callable[..., object], batch: int = 100)` with `execute(workflow_name: str | None = None) -> int` (`services/admit_runs_service.py`); `DispatchRuns(uow_factory, transitioner, gate, producer, router, clock, batch: int = 100)` with `execute() -> int` (`services/dispatch_runs_service.py`). Both return how many runs moved.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -969,8 +969,9 @@ def test_a_failed_publish_leaves_the_run_dispatched(platform): ...         # the
 
 - Keys: `wf:<name>`, `wf:<name>:tenant:<id>`, `node:<name>:<node>`, `node:<name>:<node>:tenant:<id>`. A node rule applies when the run's `segment_nodes` is exactly one node and that node has a limit.
 - `LimitGate.blocked_by` collects the demands, takes their advisory locks through `locks.acquire`, then counts: `count_in_progress` when the demand has no node, `count_holding_node` when it has. It returns the first demand whose count has reached its limit.
-- `AdmitRuns`, per workflow and in one transaction: take the queued runs oldest first. A run that fits gets `admit`, with `pool = pool_for_step(snapshot, snapshot.entry_nodes)` and `segment_nodes = snapshot.entry_nodes`. A run blocked by a tenant limit is skipped. A run blocked by a limit with no tenant ends the pass for that workflow, because nobody behind it can fit either. Then commit and call `dispatch()`.
-- `DispatchRuns`, in one transaction: take the ready runs oldest first, skip the ones a node limit blocks, fire `dispatch` on the rest. After the commit, publish each to `router.queue_for(run.pool)` with the run's `traceparent`. A `PublishFailed` is logged and the loop goes on.
+- Both operations read candidates a page of `batch` at a time, oldest first, paging on `(created_at, id)`, and give each candidate a transaction of its own (gate, event, commit), so no transaction holds more than one run's advisory locks and a page of runs that cannot move never hides the runs behind it. A `fire` that returns `None` (the run moved since it was read) counts as not moved.
+- `AdmitRuns`: a run that fits gets `admit`, with `pool = pool_for_step(snapshot, snapshot.entry_nodes)` and `segment_nodes = snapshot.entry_nodes`. A run blocked by a tenant limit is skipped. A run blocked by a limit with no tenant marks that key full at that value, and the runs behind it whose demand on the same key is no higher are skipped without a transaction; a run pinned to a version with a higher limit is still checked. After every workflow, call `dispatch()`.
+- `DispatchRuns`: skip the ready runs a node limit blocks, fire `dispatch` on the rest, and right after each commit publish the run to `router.queue_for(run.pool)` with its `traceparent`. A `PublishFailed` is logged and the loop goes on.
 
 - [ ] **Step 3: Verify and commit**
 
@@ -1136,7 +1137,7 @@ git add -A && git commit -m "feat(workers): run one segment of a graph in a chil
 - Produces: `ClaimRun(uow_factory, transitioner, clock)` with `execute(run_id: RunId, worker_id: str, pool: str) -> Run | None`.
 - Produces: `Heartbeat(status: Literal["owned", "cancelling", "lost"], step_started_at: datetime | None, node_timeout_s: float | None)` (`dto/heartbeat_dto.py`); `HeartbeatRun(uow_factory, clock)` with `execute(run_id: RunId, segment: int) -> Heartbeat`.
 - Produces: `event_for(state: RunState, outcome: SegmentOutcome, will_retry: bool) -> RunEvent` (`services/event_for.py`).
-- Produces: `CompleteSegment(uow_factory, transitioner, retry_policy, clock, result_max_bytes: int, dispatch: Callable[[], None], admit: Callable[[str], None])` with `execute(run_id: RunId, segment: int, outcome: SegmentOutcome) -> Run | None` (`None` when the segment is stale).
+- Produces: `CompleteSegment(uow_factory, transitioner, retry_policy, clock, result_max_bytes: int, dispatch: Callable[..., object], admit: Callable[..., object])` with `execute(run_id: RunId, segment: int, outcome: SegmentOutcome) -> Run | None` (`None` when the segment is stale).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1308,9 +1309,9 @@ git add -A && git commit -m "feat(workers): add the worker loop and its supervis
 - Test: `modules/runs/tests/test_{decide_approval,cancel_run,replay_run}.py`
 
 **Interfaces:**
-- Produces: `DecideApproval(uow_factory, transitioner, clock, dispatch: Callable[[], None])` with `execute(run_id: RunId, decision: Literal["approve", "reject"], decided_by: str, comment: str | None) -> Run`.
-- Produces: `CancelRun(uow_factory, transitioner, clock, admit: Callable[[str], None])` with `execute(run_id: RunId) -> Run`.
-- Produces: `ReplayRun(uow_factory, transitioner, dispatch: Callable[[], None])` with `execute(run_id: RunId) -> Run`.
+- Produces: `DecideApproval(uow_factory, transitioner, clock, dispatch: Callable[..., object])` with `execute(run_id: RunId, decision: Literal["approve", "reject"], decided_by: str, comment: str | None) -> Run`.
+- Produces: `CancelRun(uow_factory, transitioner, clock, admit: Callable[..., object])` with `execute(run_id: RunId) -> Run`.
+- Produces: `ReplayRun(uow_factory, transitioner, dispatch: Callable[..., object])` with `execute(run_id: RunId) -> Run`.
 - All three are in `modules/runs/services/` and raise `RunNotFound` for an unknown run and `InvalidTransition` when the run's state does not allow the action.
 
 - [ ] **Step 1: Write the failing tests** (all `integration`)
@@ -1370,7 +1371,7 @@ git add -A && git commit -m "feat(runs): add DecideApproval, CancelRun and Repla
 
 **Interfaces:**
 - Produces: `SchedulesUnitOfWork(RunsUnitOfWork)` adding `schedules`, and its factory type; `FireSchedules` hands it to `RunCreator.create`, which takes a `RunsUnitOfWork`.
-- Produces: `FireSchedules(uow_factory, creator: RunCreator, clock, admit)` (`modules/schedules`); `RetryDueRuns(uow_factory, transitioner, clock, dispatch)` (`modules/runs`); `ReapDeadWorkers(uow_factory, clock, heartbeat_timeout_s: float, complete: CompleteSegment)` (`modules/workers`); `RepublishDispatched(uow_factory, clock, producer, router, pools: Sequence[str], republish_after_s: float)` (`modules/dispatch`). Each has `execute() -> int`, the number of runs it touched, and sits in `services/<name>_service.py`.
+- Produces: `FireSchedules(uow_factory, creator: RunCreator, clock, admit: Callable[..., object])` (`modules/schedules`); `RetryDueRuns(uow_factory, transitioner, clock, dispatch: Callable[..., object])` (`modules/runs`); `ReapDeadWorkers(uow_factory, clock, heartbeat_timeout_s: float, complete: CompleteSegment)` (`modules/workers`); `RepublishDispatched(uow_factory, clock, producer, router, pools: Sequence[str], republish_after_s: float)` (`modules/dispatch`). Each has `execute() -> int`, the number of runs it touched, and sits in `services/<name>_service.py`.
 - Produces: protocol `Job` with `name: str`, `interval_s: float` and `run() -> None` (`modules/schedules/protocols/job_protocol.py`); the jobs, each beside the operation it calls and matching `Job` structurally: `BackupAdmitDispatchJob` (1 s) and `RepublishJob` (15 s) in `modules/dispatch`, `DueRetriesJob` (1 s) in `modules/runs`, `DeadWorkerJob` (5 s) in `modules/workers`, `CronJob` (5 s) in `modules/schedules`.
 - Produces: `SchedulerLoop(jobs: Sequence[Job], clock, sleep, shutdown: ShutdownFlag, health: HealthFile | None, tick_s: float = 0.2)` with `tick() -> None` and `run_forever() -> None` (`modules/schedules/services/scheduler_loop.py`); `python -m apps.scheduler.main`.
 

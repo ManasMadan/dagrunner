@@ -1,0 +1,11 @@
+name: tenant_limited
+version: 1
+description: Run a, then b; each tenant may have one run in progress, tenant b two.
+concurrency:
+  max_runs: 4
+  per_tenant:
+    max_runs: 1
+    overrides:
+      b: 2
+defaults:
+  runs_on: 1c0.5m

@@ -52,12 +52,22 @@ class RunRepository(Protocol):
         """Change a run only while it is `running` in `segment`. Says whether it did."""
         ...
 
-    def select_queued(self, workflow_name: str, limit: int) -> Sequence[Run]:
-        """Lock the workflow's oldest `queued` runs, skipping rows another writer holds."""
+    def select_queued(
+        self, workflow_name: str, limit: int, after: tuple[datetime, RunId] | None = None
+    ) -> Sequence[Run]:
+        """Lock the workflow's oldest `queued` runs, skipping rows another writer holds.
+
+        Runs are in (created_at, id) order; `after` starts the page past that pair.
+        """
         ...
 
-    def select_ready(self, limit: int) -> Sequence[Run]:
-        """Lock the oldest `ready` runs, skipping rows another writer holds."""
+    def select_ready(
+        self, limit: int, after: tuple[datetime, RunId] | None = None
+    ) -> Sequence[Run]:
+        """Lock the oldest `ready` runs, skipping rows another writer holds.
+
+        Runs are in (created_at, id) order; `after` starts the page past that pair.
+        """
         ...
 
     def select_due_retries(self, now: datetime, limit: int) -> Sequence[Run]:

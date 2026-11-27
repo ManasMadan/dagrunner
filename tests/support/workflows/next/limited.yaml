@@ -1,0 +1,11 @@
+name: limited
+version: 2
+description: Version 2 of limited, with room for three runs in progress instead of two.
+concurrency:
+  max_runs: 3
+defaults:
+  runs_on: 1c0.5m
+nodes:
+  slot:
+    concurrency:
+      max: 1
