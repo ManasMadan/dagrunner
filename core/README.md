@@ -12,7 +12,10 @@ knows what a run, a workflow or a worker is. A module under `modules/` may impor
 - `types/`: the ID types (`RunId`, `TenantId`, `new_run_id`) and the JSON types (`JsonValue`,
   `JsonObject`).
 
-The packages that talk to Postgres and RabbitMQ (`database/`, `broker/`) and the process helpers
-(`process/`) arrive with the tasks that first need them. A `core` package uses the same role
+- `broker/`: how a run reaches a worker. The run message, the `Producer` and `Consumer`
+  protocols, the queue names, and the RabbitMQ adapters behind them.
+
+The package that talks to Postgres (`database/`) and the process helpers (`process/`) arrive
+with the tasks that first need them. A `core` package uses the same role
 folder names a module does where it needs one (`errors/`, `protocols/`, `dto/`) and keeps its
 adapters as flat files, because it is infrastructure rather than a feature.
