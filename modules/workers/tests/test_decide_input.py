@@ -5,7 +5,12 @@ from modules.runs import Resume
 from modules.workers import SegmentInput, decide_input
 
 INPUT: JsonObject = {"ran": []}
-DECISION: JsonObject = {"decision": "approve", "decided_by": "ann", "comment": None}
+DECISION: JsonObject = {
+    "decision": "approve",
+    "decided_by": "ann",
+    "comment": None,
+    "response": None,
+}
 FOR_G1 = Resume("g1", DECISION)
 
 

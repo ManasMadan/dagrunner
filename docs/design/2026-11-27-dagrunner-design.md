@@ -345,7 +345,7 @@ Six tables of ours, managed by Alembic, plus LangGraph's checkpoint tables, crea
 - **`workflow_versions`**: `name`, `version` (primary key together), `settings` (JSON: the resolved settings of every node, the entry nodes, schedules, limits, the input schema), `graph_hash`, `content_hash`, `loaded_at`.
 - **`runs`**: `id`, `workflow_name`, `workflow_version`, `tenant_id`, `state`, `input`, `result`, `error`, `idempotency_key`, `request_hash`, `trigger` (`api` or `cron`), `schedule_name`, `schedule_fire_at`, `pool`, `segment_nodes`, `segment`, `worker_id`, `heartbeat_at`, `current_nodes`, `step_started_at`, `progress`, `node_attempts`, `segment_attempts`, `retry_at`, `approval_request`, `resume`, `dispatched_at`, `traceparent`, `created_at`, `started_at`, `finished_at`. Unique on (`tenant_id`, `idempotency_key`) where the key is set. Unique on (`workflow_name`, `schedule_name`, `schedule_fire_at`) where the trigger is `cron`.
 - **`run_steps`**: `id`, `run_id`, `node`, `attempt`, `outcome` (`succeeded`, `failed` or `paused`), `error`, `pool`, `worker_id`, `started_at`, `finished_at`. One row is appended each time a node finishes. It is a record, not a state.
-- **`approvals`**: `id`, `run_id`, `node`, `payload`, `decision`, `decided_by`, `comment`, `requested_at`, `decided_at`. One row is written when a gate is decided.
+- **`approvals`**: `id`, `run_id`, `node`, `payload`, `decision`, `decided_by`, `comment`, `response`, `requested_at`, `decided_at`. One row is written when a gate is decided. `response` is the JSON object an approver sent with an approve; a reject keeps none.
 - **`schedules`**: `workflow_name`, `name` (primary key together), `cron`, `tenant_id`, `input`, `next_fire_at`.
 - **`state_history`**: `id`, `run_id`, `event`, `from_state`, `to_state`, `at`, `detail` (JSON: segment, node, worker, error summary).
 
@@ -438,7 +438,7 @@ On macOS the Objective-C runtime refuses class set-up in a forked child; the ser
 
 **Inside a node.** A node is a plain function of the graph state. Three platform functions are available to it:
 
-- `request_approval(payload)` pauses the run until a human approves, and returns the decision (section 6, points 5 and 6).
+- `request_approval(payload)` pauses the run until a human approves, and returns the decision `{decision, decided_by, comment, response}` (section 6, points 5 and 6). `response` is whatever JSON object the approver sent, or null; the platform never looks inside it, so a workflow can take an edited draft or an outcome there.
 - `report_progress(done, total, note=None)` records how far a long node has got.
 - `run_context()` returns the run ID, tenant ID, node name, the node's attempt number and a logger, and gives `idempotency_key` (`"{run_id}:{node}"`, the same on every attempt) and `fault_point(name)`.
 
@@ -528,7 +528,7 @@ A workflow's `schedules` list becomes one row per entry in the `schedules` table
 | `POST /runs` | Submit. Body `{workflow, version?, tenant_id?, input}`; optional `Idempotency-Key` header. `202` with `{run_id, state, workflow, version, tenant_id, created_at}` and a `Location` header; `200` plus `Idempotent-Replayed: true` for a repeat. |
 | `GET /runs/{id}` | State, result, error, `available_actions` (which of cancel, approve, reject and replay the run allows right now), the steps that have run, the node running now and its progress, the pending approval request, past approvals, the history timeline. |
 | `GET /runs` | List, newest first. Filters `workflow`, `state`, `tenant_id`; `limit` (default 50, max 200); `cursor` (the last run ID seen). |
-| `POST /runs/{id}/approval` | `{decision: "approve" | "reject", decided_by, comment?}`. |
+| `POST /runs/{id}/approval` | `{decision: "approve" | "reject", decided_by, comment?, response?}`. `response` is any JSON object, stored with the approval and handed to the paused node on approve; a reject ignores it. |
 | `POST /runs/{id}/cancel` | Request cancel. `202`. |
 | `POST /runs/{id}/replay` | Resume a failed run at the node that failed. `202`. |
 | `GET /failed-runs` | Failed runs with workflow, node, attempt and last error. Filters `workflow`, `tenant_id`; cursor. |

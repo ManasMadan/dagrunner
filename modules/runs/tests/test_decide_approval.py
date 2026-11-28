@@ -98,22 +98,29 @@ def test_approve_stores_the_decision_writes_the_record_and_dispatches(h: Harness
     the request it answered, and asks for a dispatch once that is committed."""
     paused = h.runs.paused({"draft": "hi"})
     h.clock.advance(30)
-    run = h.decide.execute(paused.id, "approve", "ana", "looks right")
+    run = h.decide.execute(paused.id, "approve", "ana", "looks right", {"reply": "edited"})
     assert (run.state, run.approval_request) == (RunState.READY, None)
     # The decision names the pause it answers, so it can resume only that one.
     assert run.resume == Resume(
-        "i-1", {"decision": "approve", "decided_by": "ana", "comment": "looks right"}
+        "i-1",
+        {
+            "decision": "approve",
+            "decided_by": "ana",
+            "comment": "looks right",
+            "response": {"reply": "edited"},
+        },
     )
     assert h.runs.read(run) == run
     with h.uow_factory() as uow:
         [record] = uow.approvals.for_run(run.id)
-    assert (record.node, record.payload, record.decision, record.decided_by, record.comment) == (
-        "gate",
-        {"draft": "hi"},
-        "approve",
-        "ana",
-        "looks right",
-    )
+    assert (
+        record.node,
+        record.payload,
+        record.decision,
+        record.decided_by,
+        record.comment,
+        record.response,
+    ) == ("gate", {"draft": "hi"}, "approve", "ana", "looks right", {"reply": "edited"})
     assert paused.approval_request is not None
     assert (record.requested_at, record.decided_at) == (
         paused.approval_request.requested_at,
@@ -124,9 +131,10 @@ def test_approve_stores_the_decision_writes_the_record_and_dispatches(h: Harness
 
 
 def test_reject_ends_the_run_and_nothing_is_dispatched(h: Harness) -> None:
-    """A reject finishes the run without resuming the graph: no resume, no dispatch."""
+    """A reject finishes the run without resuming the graph: no resume, no dispatch. A response
+    sent with it has nothing to answer, so it is not kept."""
     paused = h.runs.paused()
-    run = h.decide.execute(paused.id, "reject", "bo", None)
+    run = h.decide.execute(paused.id, "reject", "bo", None, {"reply": "unused"})
     assert (run.state, run.approval_request, run.resume, run.finished_at) == (
         RunState.REJECTED,
         None,
@@ -134,6 +142,8 @@ def test_reject_ends_the_run_and_nothing_is_dispatched(h: Harness) -> None:
         h.clock.now(),
     )
     assert h.approvals(run) == [("gate", "reject", "bo", None)]
+    with h.uow_factory() as uow:
+        assert [a.response for a in uow.approvals.for_run(run.id)] == [None]
     assert h.runs.events(run)[-1] == "reject"
     assert h.calls.calls == []
 

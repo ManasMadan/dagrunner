@@ -2,15 +2,28 @@ from dataclasses import asdict
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START
 from langgraph.types import Command
 
 from modules.graph.dto.approval_decision_dto import ApprovalDecision
 from modules.graph.errors import ApprovalPayloadNotJson, InvalidDecision
 from modules.graph.services.request_approval import request_approval
 from modules.graph.services.segment_bound import segment_bound
-from modules.graph.tests.node_graphs import binding, gated, run_one_node, thread
+from modules.graph.tests.node_graphs import (
+    Sketch,
+    binding,
+    gated,
+    run_one_node,
+    sketch_graph,
+    thread,
+)
 
-APPROVE: ApprovalDecision = {"decision": "approve", "decided_by": "ann", "comment": None}
+APPROVE: ApprovalDecision = {
+    "decision": "approve",
+    "decided_by": "ann",
+    "comment": None,
+    "response": None,
+}
 
 
 def test_request_approval_pauses_and_returns_the_decision() -> None:
@@ -25,6 +38,27 @@ def test_request_approval_pauses_and_returns_the_decision() -> None:
         assert pause["value"] == {"draft": "hi"}
         graph.invoke(Command(resume=APPROVE), config)
     assert graph.get_state(config).values == {"ran": ["a", "c"], "approved_by": "ann"}
+
+
+def test_request_approval_hands_the_node_the_response() -> None:
+    """The human's response comes back in the decision, for the node to read."""
+    seen: list[ApprovalDecision] = []
+
+    def ask(state: Sketch) -> Sketch:
+        seen.append(request_approval({"draft": "hi"}))
+        return {}
+
+    builder = sketch_graph()
+    builder.add_node("gate", ask)
+    builder.add_edge(START, "gate")
+    builder.add_edge("gate", END)
+    graph = builder.compile(checkpointer=InMemorySaver())
+    config = thread()
+    approve: ApprovalDecision = {**APPROVE, "response": {"reply": "edited"}}
+    with segment_bound(binding()):
+        graph.invoke({}, config)
+        graph.invoke(Command(resume=approve), config)
+    assert seen == [approve]
 
 
 def test_request_approval_refuses_a_resume_that_is_not_an_approval() -> None:

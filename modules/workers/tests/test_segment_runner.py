@@ -49,7 +49,12 @@ from tests.support.managers.samples.graph import APPROVAL_PAYLOAD
 
 pytestmark = pytest.mark.integration
 
-DECISION: JsonObject = {"decision": "approve", "decided_by": "ann", "comment": None}
+DECISION: JsonObject = {
+    "decision": "approve",
+    "decided_by": "ann",
+    "comment": None,
+    "response": None,
+}
 START: JsonObject = {"ran": []}
 WAIT_TIMEOUT_S = 10.0
 LOG_LINE = TypeAdapter(dict[str, object])

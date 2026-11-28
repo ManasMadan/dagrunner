@@ -120,6 +120,7 @@ def run_detail(found: RunWithRecords) -> RunDetail:
                 decision=record.decision,
                 decided_by=record.decided_by,
                 comment=record.comment,
+                response=record.response,
                 requested_at=record.requested_at,
                 decided_at=record.decided_at,
             )

@@ -7,7 +7,7 @@ from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.database.json_codec import JSON_OBJECT, dump
+from core.database.json_codec import JSON_OBJECT, OPTIONAL_JSON_OBJECT, dump
 from core.types import RunId
 from modules.runs.dto.approval_record_dto import ApprovalRecord
 from modules.runs.models.approval_model import ApprovalModel
@@ -33,6 +33,7 @@ class PostgresApprovalRepository:
                 decision=record.decision,
                 decided_by=record.decided_by,
                 comment=record.comment,
+                response=dump(OPTIONAL_JSON_OBJECT, record.response),
                 requested_at=record.requested_at,
                 decided_at=record.decided_at,
             )
@@ -53,6 +54,7 @@ class PostgresApprovalRepository:
                 decision=DECISION.validate_python(row.decision),
                 decided_by=row.decided_by,
                 comment=row.comment,
+                response=OPTIONAL_JSON_OBJECT.validate_python(row.response),
                 requested_at=row.requested_at,
                 decided_at=row.decided_at,
             )

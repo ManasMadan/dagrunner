@@ -3,7 +3,7 @@
     "schemas": {
       "ApprovalBody": {
         "additionalProperties": false,
-        "description": "A human's decision on a paused run.",
+        "description": "A human's decision on a paused run.\n\n`response` is any JSON object the approver wants the paused node to read, such as an edited\nreply. The platform stores it with the approval and never looks inside; a reject ignores it.",
         "examples": [
           {
             "comment": "looks right",
@@ -37,6 +37,21 @@
             ],
             "title": "Decision",
             "type": "string"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "propertyNames": {
+                  "$ref": "#/components/schemas/_Key"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response"
           }
         },
         "required": [
@@ -112,6 +127,16 @@
             "format": "date-time",
             "title": "Requested At",
             "type": "string"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -120,6 +145,7 @@
           "decision",
           "decided_by",
           "comment",
+          "response",
           "requested_at",
           "decided_at"
         ],

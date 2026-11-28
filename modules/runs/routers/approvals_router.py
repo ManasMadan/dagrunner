@@ -24,7 +24,9 @@ def approvals_router(decide: Callable[[], DecideApproval]) -> APIRouter:
     )
     def decide_approval(run_id: UUID, body: ApprovalBody) -> RunSummary:
         """Approve or reject a run waiting for approval; a second decision is a 409."""
-        run = decide().execute(RunId(run_id), body.decision, body.decided_by, body.comment)
+        run = decide().execute(
+            RunId(run_id), body.decision, body.decided_by, body.comment, body.response
+        )
         return run_summary(run)
 
     return router

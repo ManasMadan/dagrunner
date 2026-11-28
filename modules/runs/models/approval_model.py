@@ -27,5 +27,6 @@ class ApprovalModel(Base):
     decision: Mapped[str] = mapped_column(Text, nullable=False)
     decided_by: Mapped[str] = mapped_column(Text, nullable=False)
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    response: Mapped[object] = mapped_column(JSONB, nullable=True)
     requested_at: Mapped[datetime] = mapped_column(Timestamp, nullable=False)
     decided_at: Mapped[datetime] = mapped_column(Timestamp, nullable=False)

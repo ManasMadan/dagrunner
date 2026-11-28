@@ -126,7 +126,12 @@ def test_a_pause_the_worker_never_recorded_is_asked_for_again(
     assert waiting.approval_request is not None
     assert waiting.approval_request.payload == APPROVAL_PAYLOAD
     platform.decide.execute(run_id, "approve", "ann", None)
-    decision: JsonObject = {"decision": "approve", "decided_by": "ann", "comment": None}
+    decision: JsonObject = {
+        "decision": "approve",
+        "decided_by": "ann",
+        "comment": None,
+        "response": None,
+    }
     assert recorded(platform, runner, run_id) == Finished(
         {"ran": ["a", "gate", "c"], "decision": decision}
     )

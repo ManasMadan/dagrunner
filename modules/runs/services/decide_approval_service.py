@@ -6,7 +6,7 @@ from typing import Literal
 
 from core.clock import Clock
 from core.logging import setup_logger
-from core.types import RunId
+from core.types import JsonObject, RunId
 from modules.runs.dto.approval_record_dto import ApprovalRecord
 from modules.runs.dto.resume_dto import Resume
 from modules.runs.dto.run_dto import Run
@@ -50,8 +50,11 @@ class DecideApproval:
         decision: Literal["approve", "reject"],
         decided_by: str,
         comment: str | None,
+        response: JsonObject | None = None,
     ) -> Run:
         """Record the decision and return the run as it now is.
+
+        An approve hands `response` to the paused node with the decision; a reject drops it.
 
         Raises `RunNotFound` for an unknown run and `InvalidTransition` when the run is not
         awaiting approval, which includes a second decision.
@@ -74,10 +77,16 @@ class DecideApproval:
                 # Tied to the pause it answers, so it can never resume a later gate.
                 update["resume"] = Resume(
                     request.interrupt_id,
-                    {"decision": decision, "decided_by": decided_by, "comment": comment},
+                    {
+                        "decision": decision,
+                        "decided_by": decided_by,
+                        "comment": comment,
+                        "response": response,
+                    },
                 )
             else:
                 update["finished_at"] = now
+                response = None
             decided = fired_under_lock(
                 self._transitioner.fire(uow, run, event, update, detail={"decided_by": decided_by}),
                 run_id,
@@ -91,6 +100,7 @@ class DecideApproval:
                     decision=decision,
                     decided_by=decided_by,
                     comment=comment,
+                    response=response,
                     requested_at=request.requested_at,
                     decided_at=now,
                 )

@@ -33,6 +33,7 @@ class Decision(TypedDict, total=False):
     decision: str
     decided_by: str
     comment: str | None
+    response: JsonObject | None
 
 
 class Sample(TypedDict, total=False):

@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from core.errors.problem_schema import Problem
 from core.types import JsonObject
+from modules.runs.schemas.run_detail import RunDetail
 from modules.runs.schemas.run_summary import RunSummary
 from tests.support.run_states import RunStates
 
@@ -20,6 +21,15 @@ def test_an_approve_answers_with_the_run_ready_to_go_on(api: TestClient, runs: R
     response = api.post(f"/runs/{run.id}/approval", json=APPROVE)
     summary = RunSummary.model_validate_json(response.text)
     assert (response.status_code, summary.run_id, summary.state) == (200, run.id, "ready")
+
+
+def test_an_approve_keeps_its_response_in_the_run_detail(api: TestClient, runs: RunStates) -> None:
+    """The response sent with an approve is stored and shown under `approvals`."""
+    run = runs.paused()
+    body: JsonObject = {**APPROVE, "response": {"reply": "edited", "resolution": "open"}}
+    assert api.post(f"/runs/{run.id}/approval", json=body).status_code == 200
+    detail = RunDetail.model_validate_json(api.get(f"/runs/{run.id}").text)
+    assert [a.response for a in detail.approvals] == [{"reply": "edited", "resolution": "open"}]
 
 
 def test_a_reject_ends_the_run(api: TestClient, runs: RunStates) -> None:
@@ -59,6 +69,8 @@ def test_a_second_decision_is_409_with_the_state_and_what_is_allowed(
         {"decision": "approve", "decided_by": ""},
         {"decision": "approve", "decided_by": "a\u0000"},
         {"decision": "approve", "decided_by": "ana", "comment": "\u0000"},
+        {"decision": "approve", "decided_by": "ana", "response": {"reply": "\u0000"}},
+        {"decision": "approve", "decided_by": "ana", "response": ["not", "an", "object"]},
     ],
 )
 def test_a_decision_that_does_not_validate_is_422(

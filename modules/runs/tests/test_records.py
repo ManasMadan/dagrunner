@@ -41,7 +41,16 @@ def test_steps_approvals_and_history_append_and_read_back(
             ),
         ]
         approval = ApprovalRecord(
-            uuid.uuid7(), run.id, "gate", {"amount": 3}, "approve", "ana", None, T0, T1
+            uuid.uuid7(),
+            run.id,
+            "gate",
+            {"amount": 3},
+            "approve",
+            "ana",
+            None,
+            {"ok": True},
+            T0,
+            T1,
         )
         changes = [
             StateChange(run.id, RunEvent.ADMIT, RunState.QUEUED, RunState.READY, T0, {}),

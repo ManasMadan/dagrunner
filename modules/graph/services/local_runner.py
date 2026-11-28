@@ -35,7 +35,12 @@ class _Pause(TypedDict):
 
 _JSON_OBJECT = TypeAdapter[JsonObject](JsonObject)
 _PAUSE = TypeAdapter(_Pause)
-_LOCAL_APPROVAL: ApprovalDecision = {"decision": "approve", "decided_by": "local", "comment": None}
+_LOCAL_APPROVAL: ApprovalDecision = {
+    "decision": "approve",
+    "decided_by": "local",
+    "comment": None,
+    "response": None,
+}
 
 
 class _LoggedProgress:

@@ -16,5 +16,6 @@ class ApprovalView(BaseModel):
     decision: Literal["approve", "reject"]
     decided_by: str
     comment: str | None
+    response: JsonObject | None
     requested_at: datetime
     decided_at: datetime

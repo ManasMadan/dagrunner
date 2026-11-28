@@ -156,7 +156,8 @@ def test_a_request_and_a_decision_stored_before_pause_ids_still_load(db_url: str
     assert run.approval_request is not None
     assert (run.approval_request.interrupt_id, run.resume, run.segment_attempts) == (
         "unknown",
-        Resume("unknown", {"decision": "approve"}),
+        # 0004 adds the empty response every stored decision now carries.
+        Resume("unknown", {"decision": "approve", "response": None}),
         0,
     )
     command.downgrade(alembic_config(db_url), "0002")
@@ -165,3 +166,37 @@ def test_a_request_and_a_decision_stored_before_pause_ids_still_load(db_url: str
     assert row is not None
     assert row[1] == {"decision": "approve"}
     assert "interrupt_id" not in STRING_KEYED.validate_python(row[0])
+
+
+@pytest.mark.integration
+def test_a_decision_stored_before_responses_gets_an_empty_one(db_url: str) -> None:
+    # A decision stored before 0004 has no `response`, and the node's decision type requires
+    # one, so the run would fail on resume; it gets `null`, and a downgrade takes it back off.
+    command.downgrade(alembic_config(db_url), "0003")
+    resume = (
+        '{"interrupt_id": "i-1",'
+        ' "decision": {"decision": "approve", "decided_by": "ana", "comment": null}}'
+    )
+    with psycopg.connect(db_url, autocommit=True) as connection:
+        connection.execute(
+            "INSERT INTO runs (id, workflow_name, workflow_version, tenant_id, state, input,"
+            " trigger, segment_nodes, segment, current_nodes, node_attempts, created_at,"
+            " resume, segment_attempts)"
+            " VALUES (%s, 'gated', 1, 'a', 'ready', '{}', 'api', '{}', 1, '{}',"
+            " '{}', now(), %s, 0)",
+            (new_run_id(), resume),
+        )
+    command.upgrade(alembic_config(db_url), "head")
+    engine = create_engine_for(db_url)
+    with Session(engine) as session:
+        (run,) = PostgresRunRepository(session).list(RunFilter(), 10, None)
+    engine.dispose()
+    assert run.resume == Resume(
+        "i-1", {"decision": "approve", "decided_by": "ana", "comment": None, "response": None}
+    )
+    command.downgrade(alembic_config(db_url), "0003")
+    with psycopg.connect(db_url) as connection:
+        row = connection.execute("SELECT resume FROM runs").fetchone()
+    assert row is not None
+    stored = STRING_KEYED.validate_python(row[0])
+    assert "response" not in STRING_KEYED.validate_python(stored["decision"])
