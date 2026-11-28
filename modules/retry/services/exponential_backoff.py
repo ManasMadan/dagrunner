@@ -1,5 +1,6 @@
 """Exponential backoff with jitter, as a pure rule."""
 
+import math
 from collections.abc import Callable
 
 from core.errors import BaseError
@@ -26,6 +27,22 @@ class ExponentialBackoff:
             raise InvalidAttempt(f"attempt counts from 1, got {attempt}")
         if error.permanent or attempt >= settings.max_attempts:
             return RetryDecision(retry=False, delay_s=0.0)
-        backoff_s = settings.initial_delay_s * settings.backoff_factor ** (attempt - 1)
-        delay_s = min(settings.max_delay_s, backoff_s) * (0.5 + 0.5 * self._rand())
+        delay_s = _capped_backoff_s(settings, attempt) * (0.5 + 0.5 * self._rand())
         return RetryDecision(retry=True, delay_s=delay_s)
+
+
+def _capped_backoff_s(settings: RetrySettings, attempt: int) -> float:
+    """The delay before the jitter: the initial delay grown by the factor, up to the cap.
+
+    `factor ** n` overflows a float long before a large attempt number is unreasonable to
+    configure, so I first work out, as logarithms, how many steps reach the cap and stop there.
+    The attempt is only compared with that count, never turned into a float.
+    """
+    growth = math.log(settings.backoff_factor)
+    if growth == 0:
+        # A factor of 1 never grows the delay.
+        return min(settings.max_delay_s, settings.initial_delay_s)
+    steps = attempt - 1
+    if steps >= math.log(settings.max_delay_s / settings.initial_delay_s) / growth:
+        return settings.max_delay_s
+    return min(settings.max_delay_s, settings.initial_delay_s * settings.backoff_factor**steps)
