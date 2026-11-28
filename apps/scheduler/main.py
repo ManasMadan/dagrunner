@@ -1,4 +1,4 @@
-"""The scheduler process: the five jobs of spec section 11 on one loop.
+"""The scheduler process: the six jobs of spec section 11 on one loop.
 
 Usage: `python -m apps.scheduler.main`. It runs until SIGTERM, then closes the platform and
 exits 0. The scheduler never loads workflow code: firing a schedule only inserts a row.
@@ -11,12 +11,15 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from apps.platform import Platform, build_platform
+from core.broker.rabbit_client import RabbitClient
+from core.broker.rabbit_dead_letter_consumer import RabbitDeadLetterConsumer
 from core.config.settings import get_settings
 from core.logging import configure_logging, setup_logger
 from core.process import HealthFile, ShutdownFlag, StallWatchdog, install_sigterm_handler
-from modules.dispatch import BackupAdmitDispatchJob, RepublishJob
+from modules.dispatch import BackupAdmitDispatchJob, DeadLetterJob, RepublishJob
 from modules.runs import DueRetriesJob
 from modules.schedules import CronJob, Job, SchedulerLoop
+from modules.telemetry.services.build_metrics import build_metrics
 from modules.telemetry.services.log_processors import log_processors
 from modules.telemetry.services.setup_telemetry import setup_telemetry
 from modules.workers import DeadWorkerJob
@@ -25,13 +28,26 @@ logger = setup_logger(__name__)
 
 
 def build_jobs(platform: Platform) -> list[Job]:
-    """Build the five jobs on the platform's operations."""
+    """Build the six jobs on the platform's operations.
+
+    The dead-letter job opens a connection of its own, so its consumer never shares a channel
+    with the producer.
+    """
+    rabbitmq_url = platform.settings.rabbitmq_url.get_secret_value()
+    dead_lettered = build_metrics().dead_lettered
+    # A zero first, so the series exists before the first dead letter and a rate sees that one.
+    dead_lettered.add(0)
     return [
         BackupAdmitDispatchJob(platform.admit.execute, platform.dispatch.execute),
         DueRetriesJob(platform.retry_due.execute),
         DeadWorkerJob(platform.reap.execute),
         CronJob(platform.fire_schedules.execute),
         RepublishJob(platform.republish.execute),
+        DeadLetterJob(
+            lambda: RabbitDeadLetterConsumer(RabbitClient(rabbitmq_url)),
+            platform.uow_factory,
+            lambda: dead_lettered.add(1),
+        ),
     ]
 
 
@@ -59,7 +75,8 @@ def main() -> int:
     settings = get_settings()
     # Before the platform, so psycopg is instrumented before the first connection.
     exporting = setup_telemetry(
-        f"{settings.service_name}-scheduler",
+        "scheduler",
+        settings.service_namespace,
         settings.otel_exporter_otlp_endpoint,
         settings.otel_export_timeout_s,
     )

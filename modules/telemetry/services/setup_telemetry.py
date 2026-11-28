@@ -14,10 +14,15 @@ from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.sdk.trace.sampling import ParentBased
+
+from modules.telemetry.services.no_lone_client_spans import NoLoneClientSpans
 
 
-def setup_telemetry(service: str, endpoint: str | None, export_timeout_s: float) -> bool:
-    """Export this process's traces, metrics and logs to `endpoint` as `service`.
+def setup_telemetry(
+    service: str, namespace: str, endpoint: str | None, export_timeout_s: float
+) -> bool:
+    """Export this process's traces, metrics and logs to `endpoint` as `service` in `namespace`.
 
     Returns whether it installed anything. It does nothing when the endpoint is empty, so a
     process without a collector runs on OpenTelemetry's no-op providers. Otherwise each signal
@@ -25,7 +30,11 @@ def setup_telemetry(service: str, endpoint: str | None, export_timeout_s: float)
     and psycopg are instrumented. SQLAlchemy is not: its instrumentation does not support 2.1
     yet, and the psycopg one sees the same queries. FastAPI needs nothing: since 0.165 it
     traces its own requests on the installed provider. A process calls this once, before it
-    opens a connection, so the instrumentation is in place for every one.
+    opens a connection, so the instrumentation is in place for every one. A query or call made
+    outside any span is not traced (`NoLoneClientSpans`).
+
+    The process is `service.name` (api, scheduler, worker, segment) and the deployment is
+    `service.namespace`, so each process shows once under its own name.
 
     Each provider flushes when the process exits, and each export gives up after
     `export_timeout_s`. A segment child exits once per segment while its worker waits, so with
@@ -35,8 +44,8 @@ def setup_telemetry(service: str, endpoint: str | None, export_timeout_s: float)
     if not endpoint:
         return False
     base = endpoint.rstrip("/")
-    resource = Resource.create({"service.name": service})
-    tracer_provider = TracerProvider(resource=resource)
+    resource = Resource.create({"service.name": service, "service.namespace": namespace})
+    tracer_provider = TracerProvider(resource=resource, sampler=ParentBased(NoLoneClientSpans()))
     tracer_provider.add_span_processor(
         BatchSpanProcessor(OTLPSpanExporter(f"{base}/v1/traces", timeout=export_timeout_s))
     )

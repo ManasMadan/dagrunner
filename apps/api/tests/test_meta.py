@@ -9,6 +9,7 @@ from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import TypeAdapter
 
 from apps.api.app import create_app
 from apps.platform import Platform
@@ -17,6 +18,8 @@ from core.errors.problem_schema import Problem
 from modules.runs import RUN_MACHINE
 from tests.support.rabbit import RabbitManagement, vhost_of
 from tests.support.serving import free_port, wait_until_healthy
+
+JSON_OBJECT = TypeAdapter(dict[str, object])
 
 STOP_S = 15.0
 # Nothing listens on port 1, so a connection there is refused at once.
@@ -80,14 +83,26 @@ def test_the_api_never_imports_workflow_code() -> None:
 
 @pytest.mark.integration
 def test_the_api_process_serves_and_stops_on_sigterm(db_url: str, rabbit_url: str) -> None:
-    """`python -m apps.api.main` serves the app and exits 0 when told to stop."""
+    """`python -m apps.api.main` serves the app and exits 0 when told to stop.
+
+    Every line it writes is JSON, uvicorn's own access lines included.
+    """
     port = free_port()
-    env = os.environ | {"DATABASE_URL": db_url, "RABBITMQ_URL": rabbit_url}
+    # A developer's `.env` may name a collector; this API exports nowhere.
+    env = os.environ | {
+        "DATABASE_URL": db_url,
+        "RABBITMQ_URL": rabbit_url,
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "",
+    }
     command = [sys.executable, "-m", "apps.api.main", "--port", str(port)]
-    process = subprocess.Popen(command, env=env)
+    process = subprocess.Popen(
+        command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+    )
     try:
         wait_until_healthy(f"http://127.0.0.1:{port}/healthz")
     finally:
         process.send_signal(signal.SIGTERM)
-        code = process.wait(timeout=STOP_S)
-    assert code == 0
+        out, _ = process.communicate(timeout=STOP_S)
+    assert process.returncode == 0
+    lines = [JSON_OBJECT.validate_json(line) for line in out.splitlines()]
+    assert any(line["logger"] == "uvicorn.access" for line in lines)

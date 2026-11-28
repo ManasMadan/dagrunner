@@ -28,7 +28,7 @@ with a different command.
 | `rabbitmq` | One quorum queue per pool (`runs.1c0.5m`, `runs.2c2m`) and the dead-letter queue `runs.dead`. Management UI on port 15672. |
 | `setup` | Runs once and exits: Alembic migrations, LangGraph's checkpoint tables, registering the workflows and their schedules, declaring the queues. |
 | `api` | The HTTP endpoints on port 8000 (`/docs` has an example for each). |
-| `scheduler` | The timed jobs: backup admit and dispatch (1 s), due retries (1 s), the dead-worker check (5 s), cron (5 s), republishing lost messages (15 s). |
+| `scheduler` | The timed jobs: backup admit and dispatch (1 s), due retries (1 s), the dead-worker check (5 s), cron (5 s), republishing lost messages (15 s), draining the dead-letter queue (5 s). |
 | `worker-1c0.5m` ×2, `worker-2c2m` ×1 | Consume their pool's queue one run at a time and drive the graph in a child process. A pool is named by cores and memory in GB. |
 | `external` | The simulated external service on port 8001, with fault switches and key-based dedupe. |
 | `lgtm` | Grafana, Loki, Tempo and Prometheus in one container; Grafana on port 3000. |

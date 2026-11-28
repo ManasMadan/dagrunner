@@ -102,7 +102,6 @@ services:
     command: ["python", "-m", "apps.api.main", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       <<: *app-env
-      SERVICE_NAME: api
     ports: ["${API_HOST_PORT:-8000}:8000"]
     depends_on: *after-setup
     healthcheck:
@@ -118,7 +117,6 @@ services:
     command: ["python", "-m", "apps.scheduler.main"]
     environment:
       <<: *app-env
-      SERVICE_NAME: scheduler
       HEALTH_FILE: /run/health/alive
     depends_on: *after-setup
     tmpfs:
@@ -129,7 +127,6 @@ services:
     <<: *worker
     environment:
       <<: *app-env
-      SERVICE_NAME: worker-1c0.5m
       POOL: 1c0.5m
       HEALTH_FILE: /run/health/alive
     deploy:
@@ -141,7 +138,6 @@ services:
     <<: *worker
     environment:
       <<: *app-env
-      SERVICE_NAME: worker-2c2m
       POOL: 2c2m
       HEALTH_FILE: /run/health/alive
     deploy:
@@ -154,7 +150,6 @@ services:
     command: ["python", "-m", "external"]
     environment:
       <<: *app-env
-      SERVICE_NAME: external
       EXTERNAL_HOST: 0.0.0.0
       EXTERNAL_PORT: "8001"
       EXTERNAL_DB_PATH: /data/external.sqlite3
@@ -169,6 +164,14 @@ services:
 
   lgtm:
     image: grafana/otel-lgtm:0.41.2
+    # A zero sample at each counter's start, so a rate counts a series' first increment too:
+    # a worker's first failure, or anything from a segment child, which exports once and exits.
+    environment:
+      PROMETHEUS_EXTRA_ARGS: --enable-feature=created-timestamp-zero-ingestion
+    # The dagrunner dashboard, next to the ones the image provisions itself.
+    volumes:
+      - ./docker/grafana/dagrunner-dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/dagrunner.yaml:ro
+      - ./docker/grafana/dagrunner-dashboard.json:/otel-lgtm/dagrunner-dashboard.json:ro
     restart: unless-stopped
     ports:
       - "${GRAFANA_HOST_PORT:-3000}:3000"

@@ -18,9 +18,10 @@ from core.broker.rabbit_consumer import RabbitConsumer
 from core.config.settings import get_settings
 from core.logging import bind_context, configure_logging, setup_logger
 from core.process import HealthFile, ShutdownFlag, StallWatchdog, install_sigterm_handler
+from modules.telemetry.services.build_metrics import build_metrics
 from modules.telemetry.services.log_processors import log_processors
 from modules.telemetry.services.setup_telemetry import setup_telemetry
-from modules.telemetry.services.trace_context import span_in_trace
+from modules.telemetry.services.timed_span import timed_span
 from modules.workers import WorkerTimings
 from modules.workers.services.read_oom_kills import read_oom_kills
 from modules.workers.services.run_worker import RunWorker
@@ -40,7 +41,8 @@ def main() -> int:
     settings = get_settings()
     # Before the platform, so psycopg is instrumented before the first connection.
     exporting = setup_telemetry(
-        f"{settings.service_name}-worker",
+        "worker",
+        settings.service_namespace,
         settings.otel_exporter_otlp_endpoint,
         settings.otel_export_timeout_s,
     )
@@ -68,7 +70,7 @@ def main() -> int:
         shutdown,
         lambda: read_oom_kills(MEMORY_EVENTS),
         health,
-        partial(span_in_trace, "segment"),
+        partial(timed_span, build_metrics().segment_duration_s, {"pool": settings.pool}, "segment"),
     )
     # A loop stuck inside one call stops touching the health file; exiting lets Compose restart
     # the worker, which its health check alone would not.

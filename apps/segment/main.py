@@ -67,7 +67,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     watch_parent(args.parent_pid, os._exit)
     settings = get_settings()
     exporting = setup_telemetry(
-        f"{settings.service_name}-segment",
+        "segment",
+        settings.service_namespace,
         settings.otel_exporter_otlp_endpoint,
         settings.otel_export_timeout_s,
     )

@@ -111,7 +111,7 @@ Any of them passes the acceptance scenarios. Rejected because the queue semantic
 | Cron | A `schedules` list per workflow, each entry with its own cron, tenant and input; one catch-up run after downtime; a tick is skipped while that entry's previous run is unfinished |
 | Limits | Four scopes with per-tenant overrides; over a limit means waiting, never rejection |
 | Out of memory | The run fails at once, no retry |
-| Replay | `POST /runs/{id}/replay`; `GET /dead-letters` |
+| Replay | `POST /runs/{id}/replay`; `GET /failed-runs` |
 | IDs | UUIDv7 for runs; tenant ID is caller-supplied text in the request body |
 | Code layout | Feature modules on a shared kernel: `core/`, `modules/<feature>/` with a fixed set of role folders, `apps/<process>/main.py` (section 20) |
 | Wiring | Dependencies passed through constructors; each module builds its own objects in `<module>_module.py`, and `apps/platform.py` wires the modules once for every process |
@@ -290,7 +290,7 @@ There are two machines: the run, and the worker's supervision of one segment. No
 | `awaiting_approval` | Paused for a human |
 | `cancelling` | Kill requested, child still stopping |
 | `succeeded` | The graph finished (final) |
-| `failed` | Retries used up or a permanent error. This is the dead-letter list; only `replay` leaves it |
+| `failed` | Retries used up or a permanent error. This is the failed-runs list (`GET /failed-runs`); only `replay` leaves it |
 | `rejected` | A human said no (final) |
 | `cancelled` | Stopped by cancel (final) |
 
@@ -391,6 +391,7 @@ A publish that fails after the commit leaves a run `dispatched` with no message;
 | Dead-worker check | 5 s | `running` with a stale heartbeat fails as `worker_lost` (retryable); `cancelling` with a stale heartbeat becomes `cancelled` |
 | Cron | 5 s | `FireSchedules` |
 | Republish | 15 s | For a pool whose queue is empty, republishes runs that have been `dispatched` for over 30 s |
+| Dead letters | 5 s | Takes each message off `runs.dead`, logs `run_dead_lettered` with the run ID and the run's state, counts it and acks it. It changes no run: a run still `dispatched` is republished by the job above |
 
 All selects use `FOR UPDATE SKIP LOCKED` and all changes are guarded, so a second scheduler instance would not corrupt anything; one instance is what is tested.
 
@@ -497,14 +498,14 @@ A workflow's `schedules` list becomes one row per entry in the `schedules` table
 
 ## 16. Observability
 
-- **Logs:** structlog, JSON, one event per line. `run_id`, `tenant_id`, `workflow`, `node` and `attempt` are bound once and appear on every line, along with `trace_id` and `span_id`. Loggers come from `core.logging.setup_logger(__name__)`.
+- **Logs:** structlog, JSON, one event per line. `run_id`, `tenant_id`, `workflow`, `node` and `attempt` are bound once and appear on every line, along with `trace_id` and `span_id`. Loggers come from `core.logging.setup_logger(__name__)`. Standard-library loggers (uvicorn's access and error lines, the exporters) and an uncaught exception go through the same JSON. Each submit logs `run_submitted` and each state change `run_state_changed`, written by the transitioner.
 - **LLM usage:** one `llm_usage` line and metric per LLM call with model, token counts, run ID and node.
-- **Traces:** one trace per run. The trace context is stored on the run row and carried in message headers, so the API request, every segment, and anything after an approval or replay join the same trace.
-- **Metrics:** runs submitted; run events by name; node duration; queue wait (dispatched to claimed); retries; LLM calls and tokens.
+- **Traces:** one trace per run. The trace context is stored on the run row and carried in message headers, so the API request, every segment, and anything after an approval or replay join the same trace. A database query or HTTP call outside any span (the scheduler's polling, a worker's claim) is not traced. Each process is a service (`api`, `scheduler`, `worker`, `segment`) in the `SERVICE_NAMESPACE` namespace.
+- **Metrics:** runs submitted; run events by name and the state they lead to; node duration; segment duration, timed by the worker; queue wait (dispatched to claimed); retries; LLM calls and tokens; dead-lettered messages.
 - **Progress:** `GET /runs/{id}` returns the nodes that have run, the node running now, and the latest `report_progress` from it.
 - **History:** every event fired on a run is a row in `state_history` under the event's name, and `GET /runs/{id}` returns the timeline.
 - **Listeners:** history and metrics are `StateChangeListener` classes called by the transition function. The engine does not know them by name.
-- **Viewer:** everything is exported over OTLP/HTTP to the `lgtm` container; Grafana on port 3000.
+- **Viewer:** everything is exported over OTLP/HTTP to the `lgtm` container; Grafana on port 3000, with one provisioned dashboard of these metrics.
 
 ## 17. HTTP API
 
@@ -516,7 +517,7 @@ A workflow's `schedules` list becomes one row per entry in the `schedules` table
 | `POST /runs/{id}/approval` | `{decision: "approve" | "reject", decided_by, comment?}`. |
 | `POST /runs/{id}/cancel` | Request cancel. `202`. |
 | `POST /runs/{id}/replay` | Resume a failed run at the node that failed. `202`. |
-| `GET /dead-letters` | Failed runs with workflow, node, attempt and last error. Filters `workflow`, `tenant_id`; cursor. |
+| `GET /failed-runs` | Failed runs with workflow, node, attempt and last error. Filters `workflow`, `tenant_id`; cursor. |
 | `GET /workflows` | Registered workflows, their versions, latest, nodes with their pools, schedules, and each version's `input_schema` (JSON Schema, or null when any object is taken). |
 | `GET /state-machines` | The run machine as data: states, events, and where each event leads from and to. |
 | `GET /healthz`, `GET /readyz` | Process alive; Postgres and RabbitMQ reachable. |

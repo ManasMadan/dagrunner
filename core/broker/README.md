@@ -4,17 +4,19 @@ How a run reaches a worker. Postgres decides what happens to a run; the queue on
 worker up, so a message carries the run ID and nothing else (`{"run_id": "<uuid>"}`). A
 duplicate or stale message is harmless because the claim in Postgres refuses it.
 
-The rest of the platform talks to the queue through two protocols in `protocols/`:
+The rest of the platform talks to the queue through three protocols in `protocols/`:
 
 - `Producer.publish(queue, message, traceparent=None)` publishes one message and raises
   `PublishFailed` if the broker does not take it. `depth(queue)` counts the messages ready on a
   queue, not the ones a worker holds. A producer must be safe to share between threads.
 - `Consumer.receive(timeout_s)` returns the next `Delivery` or `None`; `ack`, `reject` (back
   onto the queue), `keepalive` and `close` answer for it.
+- `DeadLetterConsumer.receive(timeout_s)` returns the next `DeadLetter` off `runs.dead` or
+  `None`; `ack` and `close` answer for it.
 
-`dto/` holds the values the protocols pass: `RunMessage(run_id)` and
-`Delivery(tag, message, traceparent, redelivered)`. They are plain dataclasses, so code that
-only talks to the protocols never loads pika. `queue_names.py` names the queues:
+`dto/` holds the values the protocols pass: `RunMessage(run_id)`,
+`Delivery(tag, message, traceparent, redelivered)` and `DeadLetter(tag, run_id, queue, reason)`.
+They are plain dataclasses, so code that only talks to the protocols never loads pika. `queue_names.py` names the queues:
 `queue_for_pool(pool)` is `runs.<pool>`, refusing a pool called `dead`, and `DEAD_QUEUE` is
 `runs.dead`; the dispatch module's `PoolRouter` and the topology both use it. `errors/` holds
 `BrokerError` and under it `PublishFailed`, `BrokerUnavailable` and `MalformedMessage`.
@@ -47,6 +49,10 @@ failure is a `BrokerError`.
   `basic.reject` with requeue, because since RabbitMQ 4.3 a requeue through `basic.nack` no
   longer counts toward the delivery limit, and I checked that against the broker. A malformed
   body is logged as a warning with its delivery tag and first 200 bytes.
+- `RabbitDeadLetterConsumer(client)` (`rabbit_dead_letter_consumer.py`) consumes `runs.dead`
+  with a prefetch of one and never rejects, since that queue has nowhere further to send a
+  message: a body that is not a run message comes out with no run ID. The queue and reason are
+  RabbitMQ's `x-first-death-queue` and `x-first-death-reason` headers.
 - `encode` and `decode` (`run_message_codec.py`) are the wire format of a `RunMessage`;
   `decode` refuses anything but exactly `{"run_id": "<uuid>"}` with `MalformedMessage`.
 - `declare_topology(client, pools, delivery_limit, consumer_timeout_s)`

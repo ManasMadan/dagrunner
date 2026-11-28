@@ -15,10 +15,12 @@ def test_the_metric_names(metrics: Metrics, reader: InMemoryMetricReader) -> Non
         metrics.retries,
         metrics.llm_calls,
         metrics.llm_tokens,
+        metrics.dead_lettered,
     ):
         counter.add(1)
     metrics.node_duration_s.record(1.0)
     metrics.queue_wait_s.record(1.0)
+    metrics.segment_duration_s.record(1.0)
     assert set(sums(reader)) == {
         "dagrunner.runs.submitted",
         "dagrunner.run.events",
@@ -27,6 +29,8 @@ def test_the_metric_names(metrics: Metrics, reader: InMemoryMetricReader) -> Non
         "dagrunner.retries",
         "dagrunner.llm.calls",
         "dagrunner.llm.tokens",
+        "dagrunner.segment.duration",
+        "dagrunner.dead_lettered",
     }
 
 

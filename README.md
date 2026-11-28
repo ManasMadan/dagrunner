@@ -49,6 +49,7 @@ in a volume, as Postgres keeps its data.
 | The API, with an example for every endpoint on `/docs` | http://localhost:8000 |
 | The simulated external service | http://localhost:8001 |
 | Grafana (logs in Loki, traces in Tempo, metrics in Prometheus) | http://localhost:3000 |
+| The dagrunner dashboard: runs submitted, succeeded and failed, states reached, segment duration, queue wait, LLM calls, dead letters | http://localhost:3000/d/dagrunner |
 | RabbitMQ's management UI (guest / guest) | http://localhost:15672 |
 
 Every port above, and Postgres's 5432 and RabbitMQ's 5672, can move when your machine already
@@ -65,7 +66,7 @@ need the new port too: change `DATABASE_URL`, `RABBITMQ_URL`, `EXTERNAL_URL` or
 ### Configuration
 
 Every setting comes from the environment or `.env`, and `.env.example` lists each one with a
-comment. Compose overrides the hosts, `POOL`, `HEALTH_FILE` and `SERVICE_NAME` per service.
+comment. Compose overrides the hosts, `POOL` and `HEALTH_FILE` per service.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -97,7 +98,7 @@ comment. Compose overrides the hosts, `POOL`, `HEALTH_FILE` and `SERVICE_NAME` p
 | `DB_LOCK_TIMEOUT_S` | `10` | The longest one SQL statement may wait for a lock |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | empty (telemetry off) | Where OpenTelemetry exports over OTLP/HTTP |
 | `OTEL_EXPORT_TIMEOUT_S` | `1.0` | How long one export may take |
-| `SERVICE_NAME` | `dagrunner` | The service name on traces and metrics |
+| `SERVICE_NAMESPACE` | `dagrunner` | The service namespace on traces, metrics and logs; each process is a service in it (`api`, `scheduler`, `worker`, `segment`) |
 | `LOG_LEVEL` | `INFO` | The lowest level logged |
 | `EXTERNAL_DB_PATH` | `external.sqlite3` | The external service's SQLite file |
 | `EXTERNAL_HOST`, `EXTERNAL_PORT` | `127.0.0.1`, `8001` | Where the external service listens |
@@ -147,7 +148,7 @@ make demo-all    # all twelve, in order, stopping at the first failure (about 6 
 | `demo-1` | A normal ticket succeeds asynchronously | 202 at once, then `succeeded` with one delivery; the path skips `approval` |
 | `demo-2` | The same key twice is one run | 202, then 200 with `Idempotent-Replayed: true` and the same run ID; one run for the tenant; the key with another body is 422 |
 | `demo-3` | Kill a worker mid-workflow and recover | SIGKILL during `draft`; after the 30 s heartbeat timeout the run retries as `worker_lost` and finishes; `classify` called the LLM once |
-| `demo-4` | The external service fails | Two 503s then success: three send attempts, one delivery. Always 503: five attempts, `failed` with the error, listed in `/dead-letters`; replay succeeds |
+| `demo-4` | The external service fails | Two 503s then success: three send attempts, one delivery. Always 503: five attempts, `failed` with the error, listed in `/failed-runs`; replay succeeds |
 | `demo-5` | Pause, restart everything, decide | Two high-severity tickets wait; `docker compose restart`; approve gives one delivery, reject gives `rejected` and none; a second decision is 409 |
 | `demo-6` | A crash after the side effect | `FAULTS=ticket_triage.send:after_send@1`: one delivery with dedupe on, two with it off |
 | `demo-7` | A run crosses pools | `split` and `publish` on `1c0.5m`, `transcode` on `2c2m`, two hand-offs, progress seen part way |
@@ -337,10 +338,10 @@ content-type: application/problem+json
 
 **Cancel** (`POST /runs/{id}/cancel`) and **replay** a failed run at the node that failed
 (`POST /runs/{id}/replay`) answer `202` with the run's summary, like the approval above. Failed runs
-are listed by `GET /dead-letters` (filters `workflow` and `tenant_id`, and a cursor):
+are listed by `GET /failed-runs` (filters `workflow` and `tenant_id`, and a cursor):
 
 ```bash
-curl -s 'localhost:8000/dead-letters?tenant_id=acme'
+curl -s 'localhost:8000/failed-runs?tenant_id=acme'
 ```
 
 ```json
@@ -463,7 +464,7 @@ class or file behind an existing protocol, plus at most a wiring line in a `<mod
 | Version-aware or label routing | `Router` | one queue per pool |
 | Webhooks, a completion callback, audit | `StateChangeListener` | history, metrics |
 | Event or webhook triggers | a new caller of `SubmitRun` | the API route, cron |
-| Timed behaviour (approval expiry, escalation) | a scheduler `Job` | the five jobs |
+| Timed behaviour (approval expiry, escalation) | a scheduler `Job` | the six jobs |
 | Another broker (Pulsar, SQS) | `Producer`, `Consumer` | RabbitMQ |
 | Another checkpoint store | a LangGraph checkpointer | Postgres |
 | Consul, AWS Secrets Manager | a pydantic-settings source | the env file |

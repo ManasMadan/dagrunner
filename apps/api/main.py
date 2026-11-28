@@ -48,14 +48,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Before the platform and the app: psycopg is instrumented before the first connection, and
     # FastAPI traces its requests on the provider installed here.
     exporting = setup_telemetry(
-        f"{settings.service_name}-api",
+        "api",
+        settings.service_namespace,
         settings.otel_exporter_otlp_endpoint,
         settings.otel_export_timeout_s,
     )
     configure_logging(settings.log_level, log_processors(exporting=exporting))
     platform = build_platform(settings)
     try:
-        uvicorn.run(create_app(platform), host=args.host, port=args.port)
+        # No logging config of uvicorn's own: its loggers then reach the root handler that
+        # `configure_logging` set, so its access and error lines are JSON like the rest.
+        uvicorn.run(create_app(platform), host=args.host, port=args.port, log_config=None)
     finally:
         platform.close()
     return 0

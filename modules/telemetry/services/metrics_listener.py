@@ -28,8 +28,14 @@ class MetricsListener:
         )
 
     def on_change(self, uow: RunsUnitOfWork, change: StateChange) -> None:
-        """Count the event by name; a retry counts as one, and a claim records the queue wait."""
-        self._metrics.run_events.add(1, {"event": change.event.value})
+        """Count the event by name and the state it led to; a retry counts as one, and a claim
+        records the queue wait.
+
+        The state lets a dashboard show how fast runs reach each state, such as `succeeded`.
+        """
+        self._metrics.run_events.add(
+            1, {"event": change.event.value, "to_state": change.to_state.value}
+        )
         if change.event is RunEvent.SCHEDULE_RETRY:
             self._metrics.retries.add(1)
         if change.event is RunEvent.CLAIM:

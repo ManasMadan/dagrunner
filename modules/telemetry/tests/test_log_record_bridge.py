@@ -1,5 +1,6 @@
 """Each log line is also handed to OpenTelemetry's logs, so it leaves over OTLP with the rest."""
 
+import logging
 from collections.abc import Iterator
 
 import pytest
@@ -71,3 +72,12 @@ def records_provider(exporter: InMemoryLogRecordExporter) -> LoggerProvider:
     provider = LoggerProvider()
     provider.add_log_record_processor(SimpleLogRecordProcessor(exporter))
     return provider
+
+
+def test_open_telemetry_s_own_lines_are_not_handed_back_to_it(
+    records: InMemoryLogRecordExporter, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failing exporter's line is written to stdout but never queued for export again."""
+    logging.getLogger("opentelemetry.exporter.otlp").warning("export failed")
+    assert records.get_finished_logs() == ()
+    assert '"export failed"' in capsys.readouterr().out

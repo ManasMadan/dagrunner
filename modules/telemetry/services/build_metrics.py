@@ -22,10 +22,16 @@ def build_metrics(provider: MeterProvider | None = None) -> Metrics:
         node_duration_s=meter.create_histogram(
             "dagrunner.node.duration", unit="s", description="How long a node ran"
         ),
+        segment_duration_s=meter.create_histogram(
+            "dagrunner.segment.duration", unit="s", description="How long a worker held a segment"
+        ),
         queue_wait_s=meter.create_histogram(
             "dagrunner.queue.wait", unit="s", description="From dispatched to claimed"
         ),
         retries=meter.create_counter("dagrunner.retries", description="Retries scheduled"),
         llm_calls=meter.create_counter("dagrunner.llm.calls", description="LLM calls"),
         llm_tokens=meter.create_counter("dagrunner.llm.tokens", description="LLM tokens"),
+        dead_lettered=meter.create_counter(
+            "dagrunner.dead_lettered", description="Messages taken off the dead-letter queue"
+        ),
     )

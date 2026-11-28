@@ -30,8 +30,14 @@ class LogRecordBridge:
         self._provider = provider
 
     def __call__(self, logger: object, method_name: str, event_dict: EventDict) -> EventDict:
-        """Emit the line and pass it on unchanged."""
+        """Emit the line and pass it on unchanged; OpenTelemetry's own lines only go to stdout.
+
+        An exporter that fails logs it. Handing that line back to the exporter would queue one
+        more record for every failed export, for as long as the collector is down.
+        """
         fields: dict[str, object] = dict(event_dict)
+        if str(fields["logger"]).startswith("opentelemetry"):
+            return event_dict
         level = str(fields.pop("level"))
         self._provider.get_logger(str(fields["logger"])).emit(
             LogRecord(

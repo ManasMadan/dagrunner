@@ -25,7 +25,7 @@ type Factory = Callable[[], PostgresUnitOfWork]
 def test_the_listener_counts_events_by_name_retries_and_queue_wait(
     uow_factory: Factory, clock: FakeClock, metrics: Metrics, reader: InMemoryMetricReader
 ) -> None:
-    """Every event counts under its name; a claim records how long the run sat on the queue."""
+    """Every event counts under its name and the state it led to; a claim records the queue wait."""
     transitioner = build_transitioner(clock, [MetricsListener(metrics)])
     runs = RunStates(uow_factory, transitioner, clock)
     run = runs.dispatched()
@@ -35,10 +35,10 @@ def test_the_listener_counts_events_by_name_retries_and_queue_wait(
     runs.fire(claimed, RunEvent.SCHEDULE_RETRY)
     found = sums(reader)
     assert found["dagrunner.run.events"] == {
-        attrs(event="admit"): 1,
-        attrs(event="dispatch"): 1,
-        attrs(event="claim"): 1,
-        attrs(event="schedule_retry"): 1,
+        attrs(event="admit", to_state="ready"): 1,
+        attrs(event="dispatch", to_state="dispatched"): 1,
+        attrs(event="claim", to_state="running"): 1,
+        attrs(event="schedule_retry", to_state="retry_wait"): 1,
     }
     assert found["dagrunner.retries"] == {attrs(): 1}
     assert found["dagrunner.queue.wait"] == {attrs(): 4.0}

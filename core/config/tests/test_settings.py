@@ -25,6 +25,9 @@ COMPOSE_FILE = Path(__file__).parents[3] / "docker-compose.yml"
 # A value Compose itself reads from the environment or `.env`, such as `${API_HOST_PORT:-8000}`.
 COMPOSE_VARIABLE = re.compile(r"\$\{([A-Z][A-Z0-9_]*):-")
 # A setting line in `.env.example`, either set (`KEY=value`) or left at its code default (`# KEY=`).
+# Keys read from the environment by a library rather than by a settings class: the provider's
+# LangChain package reads its own API key, and Compose passes `.env` to every service.
+LIBRARY_KEYS = {"ANTHROPIC_API_KEY"}
 SETTING_LINE = re.compile(r"^(?:# )?([A-Z][A-Z0-9_]*)=")
 
 
@@ -91,7 +94,7 @@ def test_defaults(settings: SettingsBuilder) -> None:
         "db_lock_timeout_s": 10.0,
         "otel_exporter_otlp_endpoint": None,
         "otel_export_timeout_s": 1.0,
-        "service_name": "dagrunner",
+        "service_namespace": "dagrunner",
         "log_level": "INFO",
     }
     assert s.psycopg_url == "postgresql://u:p4ss@h/db"
@@ -285,12 +288,13 @@ def test_load_settings_fails_when_a_required_value_is_missing(
 
 
 def test_every_setting_is_documented() -> None:
-    """`.env.example` lists every settings field and every value Compose reads, and no more."""
+    """`.env.example` lists every settings field, every value Compose reads and the keys a
+    library reads, and no more."""
     lines = ENV_EXAMPLE.read_text().splitlines()
     keys = [match[1] for line in lines if (match := SETTING_LINE.match(line))]
     fields = {name.upper() for cls in ALL_SETTINGS for name in cls.model_fields}
     compose = set(COMPOSE_VARIABLE.findall(COMPOSE_FILE.read_text()))
-    assert sorted(keys) == sorted(fields | compose)
+    assert sorted(keys) == sorted(fields | compose | LIBRARY_KEYS)
     for index, line in enumerate(lines):
         if SETTING_LINE.match(line):
             above = lines[index - 1]

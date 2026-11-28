@@ -59,11 +59,16 @@ since the claim is guarded. It reads the runs in a short transaction and publish
 no row stays locked over a publish. A pool whose depth cannot be read, or a publish that fails,
 is logged and passed over, and the next round tries again. Republishing leaves `dispatched_at`
 as it was, so a message a worker holds unacknowledged gets a copy every round; the claim drops
-the extras. Two scheduler jobs live here: `RepublishJob` (every 15 s)
-and `BackupAdmitDispatchJob` (every second), which admits every workflow's queued runs and then
+the extras. Three scheduler jobs live here: `RepublishJob` (every 15 s),
+`BackupAdmitDispatchJob` (every second), which admits every workflow's queued runs and then
 dispatches the ready ones, so a wake-up lost between a commit and the call after it is made
-good. They take the operations as plain calls and match the `Job` protocol of
-`modules/schedules` by shape.
+good, and `DeadLetterJob` (every 5 s). That one drains `runs.dead` through a
+`DeadLetterConsumer`: each message is logged as `run_dead_lettered` with the run's state in
+Postgres (none for a body that was never a run message), counted and acked. It changes no run;
+a run still `dispatched` is published again by the republish job. Its consumer is opened on
+first use and dropped after any failure, so a broker that comes back is picked up again. The
+jobs take the operations as plain calls and match the `Job` protocol of `modules/schedules` by
+shape.
 
 | Name | What it is |
 | --- | --- |
@@ -71,7 +76,7 @@ good. They take the operations as plain calls and match the `Job` protocol of
 | `LimitRule`, `Router`, `LockRepository`, `DispatchUnitOfWork`, `DispatchUnitOfWorkFactory` | protocols, in `protocols/` |
 | `WorkflowLimit`, `WorkflowTenantLimit`, `NodeLimit`, `NodeTenantLimit` | the limit rules, in `services/` |
 | `LimitGate`, `AdmitRuns`, `DispatchRuns`, `PoolRouter` | in `services/` |
-| `RepublishDispatched`, `RepublishJob`, `BackupAdmitDispatchJob` | the republish operation and the two scheduler jobs, in `services/` |
+| `RepublishDispatched`, `RepublishJob`, `BackupAdmitDispatchJob`, `DeadLetterJob` | the republish operation and the three scheduler jobs, in `services/` |
 | `DispatchError` | the base error, in `errors/` |
 
 All are importable from `modules.dispatch`, which loads no heavy library, and the operations

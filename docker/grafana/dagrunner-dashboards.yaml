@@ -1,0 +1,9 @@
+# Grafana loads the dagrunner dashboard from this file; Compose mounts both into the lgtm container.
+apiVersion: 1
+
+providers:
+  - name: dagrunner
+    type: file
+    options:
+      path: /otel-lgtm/dagrunner-dashboard.json
+      foldersFromFilesStructure: false

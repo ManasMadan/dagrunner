@@ -42,7 +42,7 @@ def restore_sigterm() -> Iterator[None]:
 
 
 @pytest.mark.integration
-def test_the_scheduler_runs_the_five_jobs_at_their_intervals(platform: Platform) -> None:
+def test_the_scheduler_runs_the_six_jobs_at_their_intervals(platform: Platform) -> None:
     """The jobs of spec section 11, each at its interval, built from the platform."""
     assert [(job.name, job.interval_s) for job in build_jobs(platform)] == [
         ("backup_admit_dispatch", 1.0),
@@ -50,6 +50,7 @@ def test_the_scheduler_runs_the_five_jobs_at_their_intervals(platform: Platform)
         ("dead_workers", 5.0),
         ("cron", 5.0),
         ("republish", 15.0),
+        ("dead_letters", 5.0),
     ]
 
 
