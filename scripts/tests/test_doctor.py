@@ -18,7 +18,7 @@ from scripts.doctor import (
     Runner,
     api_probe,
     compare_env,
-    compose_api_running,
+    compose_api_port,
     docker_probe,
     env_probe,
     hooks_probe,
@@ -53,6 +53,13 @@ def test_compare_env_ignores_comments_blank_lines_and_values() -> None:
     """Comments, blank lines and lines without `=` are not keys."""
     example = "# the database\nA=1\n\n  B = 2\nnot a key\n"
     assert compare_env(example, "A=\nB=x\n") == EnvDiff(missing=(), extra=())
+
+
+def test_a_key_the_example_leaves_commented_out_may_be_set_or_not() -> None:
+    """`# KEY=` in the example documents an optional key: setting it in `.env` is not stale."""
+    example = "A=1\n# B=5432\n# a comment = not a key\n"
+    assert compare_env(example, "A=\nB=5433\n") == EnvDiff(missing=(), extra=())
+    assert compare_env(example, "A=\n") == EnvDiff(missing=(), extra=())
 
 
 def test_doctor_prints_each_check_and_exits_1_when_one_fails() -> None:
@@ -109,20 +116,30 @@ def test_hooks_probe(git_repo: Path, git: Git) -> None:
     assert hooks_probe(git_repo).status == "ok"
 
 
-def test_compose_api_running(tmp_path: Path) -> None:
-    """Running means Compose lists the `api` service as running."""
-    assert compose_api_running(tmp_path, answering(0, "postgres\napi\n"))
-    assert not compose_api_running(tmp_path, answering(0, "postgres\n"))
-    assert not compose_api_running(tmp_path, answering(1, "api\n"))
-    assert not compose_api_running(tmp_path, not_installed)
+def test_compose_api_port(tmp_path: Path) -> None:
+    """The port is whatever Compose published the api on; None while the api is not running."""
+    assert compose_api_port(tmp_path, answering(0, "0.0.0.0:8000\n")) == 8000
+    assert compose_api_port(tmp_path, answering(0, "0.0.0.0:18000\n")) == 18000
+    assert compose_api_port(tmp_path, answering(0, "\n")) is None
+    assert compose_api_port(tmp_path, answering(1, 'service "api" is not running\n')) is None
+    assert compose_api_port(tmp_path, not_installed) is None
 
 
 def test_api_probe() -> None:
-    """Skipped while the stack is down; otherwise /readyz must answer 200."""
-    assert api_probe(lambda: False, lambda host, port, path: 200).status == "skipped"
-    assert api_probe(lambda: True, lambda host, port, path: 200).status == "ok"
-    assert "answers 503" in api_probe(lambda: True, lambda host, port, path: 503).detail
-    assert "nothing answers" in api_probe(lambda: True, lambda host, port, path: None).detail
+    """Skipped while the stack is down; otherwise /readyz must answer 200 on the api's port."""
+    asked: list[int] = []
+
+    def fetch(host: str, port: int, path: str) -> int:
+        asked.append(port)
+        return 200
+
+    assert api_probe(lambda: None, fetch).status == "skipped"
+    assert api_probe(lambda: 18000, fetch) == Outcome(
+        "ok", "http://localhost:18000/readyz answers 200"
+    )
+    assert asked == [18000]
+    assert "answers 503" in api_probe(lambda: 8000, lambda host, port, path: 503).detail
+    assert "nothing answers" in api_probe(lambda: 8000, lambda host, port, path: None).detail
 
 
 def test_run_command(tmp_path: Path) -> None:

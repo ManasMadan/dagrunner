@@ -53,6 +53,13 @@ class Settings(BaseSettings):
     result_max_bytes: int = Field(default=262144, gt=0)
     faults: str = ""
     health_file: Path | None = None
+    # How long the scheduler's or a worker's loop may go without touching its health file
+    # before the process exits, so Compose restarts it.
+    stall_timeout_s: float = Field(default=60.0, gt=0)
+    # The longest one SQL statement may run, and the longest one may wait for a lock, on the
+    # engine the processes share; migrations and LangGraph's connections are not limited.
+    db_statement_timeout_s: float = Field(default=30.0, gt=0)
+    db_lock_timeout_s: float = Field(default=10.0, gt=0)
     otel_exporter_otlp_endpoint: str | None = None
     otel_export_timeout_s: float = Field(default=1.0, gt=0)
     service_name: str = "dagrunner"
@@ -86,6 +93,17 @@ class Settings(BaseSettings):
         """A worker must get several heartbeats in before it can be presumed dead."""
         if self.heartbeat_timeout_s <= self.heartbeat_interval_s:
             raise ValueError("heartbeat_timeout_s must be longer than heartbeat_interval_s")
+        return self
+
+    @model_validator(mode="after")
+    def _check_stall(self) -> Self:
+        """One slow statement must fail on its own timeout before it can take the process down.
+
+        A worker does not touch its health file while it claims, heartbeats or records a
+        segment, so a stall limit at or under the statement timeout would kill it mid-segment.
+        """
+        if self.stall_timeout_s <= self.db_statement_timeout_s:
+            raise ValueError("stall_timeout_s must be longer than db_statement_timeout_s")
         return self
 
     @property

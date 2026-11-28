@@ -6,6 +6,7 @@ skipped rather than failed, and says why.
 """
 
 import http.client
+import re
 import shutil
 import subprocess
 import sys
@@ -18,10 +19,13 @@ type Status = Literal["ok", "fail", "skipped"]
 
 COMMAND_TIMEOUT_S = 10.0
 API_HOST = "localhost"
-API_PORT = 8000
+# The API's port inside the Compose network; `API_HOST_PORT` can publish it on another one.
+API_CONTAINER_PORT = 8000
 READYZ_PATH = "/readyz"
 HOOKS_PATH = ".githooks"
 TOOLS = ("uv", "docker", "git")
+# A key `.env.example` leaves at its default, written `# KEY=`: `.env` may set it or not.
+OPTIONAL_KEY = re.compile(r"^# ([A-Z][A-Z0-9_]*)=")
 
 
 @dataclass(frozen=True)
@@ -42,7 +46,7 @@ class Check:
 
 @dataclass(frozen=True)
 class EnvDiff:
-    """The keys `.env` lacks and the keys it has that `.env.example` does not."""
+    """The keys `.env` lacks and the keys it has that `.env.example` does not document."""
 
     missing: tuple[str, ...]
     extra: tuple[str, ...]
@@ -58,10 +62,16 @@ def env_keys(text: str) -> set[str]:
     return keys
 
 
+def optional_keys(example: str) -> set[str]:
+    """The keys `.env.example` writes as `# KEY=`, which `.env` may set by taking the `# ` off."""
+    return {match[1] for line in example.splitlines() if (match := OPTIONAL_KEY.match(line))}
+
+
 def compare_env(example: str, env: str) -> EnvDiff:
     """Compares the keys of `.env.example` and `.env`; values are never read or shown."""
     wanted, present = env_keys(example), env_keys(env)
-    return EnvDiff(missing=tuple(sorted(wanted - present)), extra=tuple(sorted(present - wanted)))
+    extra = present - wanted - optional_keys(example)
+    return EnvDiff(missing=tuple(sorted(wanted - present)), extra=tuple(sorted(extra)))
 
 
 type Runner = Callable[[Sequence[str], Path], subprocess.CompletedProcess[str] | None]
@@ -122,10 +132,16 @@ def env_probe(example: Path, env: Path) -> Outcome:
     return Outcome("ok", f"in step with {example.name}")
 
 
-def compose_api_running(cwd: Path, run: Runner = run_command) -> bool:
-    """The Compose stack's `api` service is running."""
-    done = run(["docker", "compose", "ps", "--services", "--status", "running"], cwd)
-    return done is not None and done.returncode == 0 and "api" in done.stdout.split()
+def compose_api_port(cwd: Path, run: Runner = run_command) -> int | None:
+    """The host port the Compose stack's `api` service is published on; None when it is down.
+
+    Compose answers `0.0.0.0:8000`, or another port when `API_HOST_PORT` moved it.
+    """
+    done = run(["docker", "compose", "port", "api", str(API_CONTAINER_PORT)], cwd)
+    if done is None or done.returncode != 0:
+        return None
+    port = done.stdout.strip().rpartition(":")[2]
+    return int(port) if port.isdigit() else None
 
 
 def http_status(host: str, port: int, path: str) -> int | None:
@@ -141,13 +157,14 @@ def http_status(host: str, port: int, path: str) -> int | None:
 
 
 def api_probe(
-    api_running: Callable[[], bool], fetch: Callable[[str, int, str], int | None]
+    api_port: Callable[[], int | None], fetch: Callable[[str, int, str], int | None]
 ) -> Outcome:
     """The API reports itself ready, when the stack is up."""
-    if not api_running():
+    port = api_port()
+    if port is None:
         return Outcome("skipped", "the stack is not running (`make up`)")
-    status = fetch(API_HOST, API_PORT, READYZ_PATH)
-    url = f"http://{API_HOST}:{API_PORT}{READYZ_PATH}"
+    status = fetch(API_HOST, port, READYZ_PATH)
+    url = f"http://{API_HOST}:{port}{READYZ_PATH}"
     if status is None:
         return Outcome("fail", f"nothing answers at {url}; see `make logs`")
     if status == 200:
@@ -162,7 +179,7 @@ def default_checks(root: Path) -> list[Check]:
         Check("Docker daemon", lambda: docker_probe(root)),
         Check("git hooks", lambda: hooks_probe(root)),
         Check(".env", lambda: env_probe(root / ".env.example", root / ".env")),
-        Check("API ready", lambda: api_probe(lambda: compose_api_running(root), http_status)),
+        Check("API ready", lambda: api_probe(lambda: compose_api_port(root), http_status)),
     ]
 
 

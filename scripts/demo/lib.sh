@@ -11,8 +11,9 @@ set -euo pipefail
 # Run docker compose from the repo root whatever directory the script was started from.
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-API="${DEMO_API:-http://localhost:8000}"
-EXTERNAL="${DEMO_EXTERNAL:-http://localhost:8001}"
+# The stack's published ports, which API_HOST_PORT and EXTERNAL_HOST_PORT can move.
+API="${DEMO_API:-http://localhost:${API_HOST_PORT:-8000}}"
+EXTERNAL="${DEMO_EXTERNAL:-http://localhost:${EXTERNAL_HOST_PORT:-8001}}"
 # The name of the one-off worker a demo starts with extra settings (see start_worker_with).
 ONE_OFF_WORKER="dagrunner-demo-worker"
 

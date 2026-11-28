@@ -21,6 +21,9 @@ ALL_SETTINGS: tuple[type[BaseSettings], ...] = (
 )
 
 ENV_EXAMPLE = Path(__file__).parents[3] / ".env.example"
+COMPOSE_FILE = Path(__file__).parents[3] / "docker-compose.yml"
+# A value Compose itself reads from the environment or `.env`, such as `${API_HOST_PORT:-8000}`.
+COMPOSE_VARIABLE = re.compile(r"\$\{([A-Z][A-Z0-9_]*):-")
 # A setting line in `.env.example`, either set (`KEY=value`) or left at its code default (`# KEY=`).
 SETTING_LINE = re.compile(r"^(?:# )?([A-Z][A-Z0-9_]*)=")
 
@@ -83,6 +86,9 @@ def test_defaults(settings: SettingsBuilder) -> None:
         "result_max_bytes": 262144,
         "faults": "",
         "health_file": None,
+        "stall_timeout_s": 60.0,
+        "db_statement_timeout_s": 30.0,
+        "db_lock_timeout_s": 10.0,
         "otel_exporter_otlp_endpoint": None,
         "otel_export_timeout_s": 1.0,
         "service_name": "dagrunner",
@@ -235,6 +241,15 @@ def test_the_heartbeat_timeout_must_exceed_the_interval(
         settings(heartbeat_interval_s=5, heartbeat_timeout_s=timeout_s)
 
 
+@pytest.mark.parametrize("stall_s", [30, 20])
+def test_the_stall_timeout_must_exceed_the_statement_timeout(
+    stall_s: int, settings: SettingsBuilder
+) -> None:
+    """A slow statement must fail on its own before the stall limit ends the process."""
+    with pytest.raises(ValidationError, match="stall_timeout_s"):
+        settings(db_statement_timeout_s=30, stall_timeout_s=stall_s)
+
+
 def test_real_llm_mode_needs_a_model(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValidationError, match="LLM_MODEL"):
         llm_settings(monkeypatch, llm_mode="real")
@@ -270,9 +285,12 @@ def test_load_settings_fails_when_a_required_value_is_missing(
 
 
 def test_every_setting_is_documented() -> None:
+    """`.env.example` lists every settings field and every value Compose reads, and no more."""
     lines = ENV_EXAMPLE.read_text().splitlines()
     keys = [match[1] for line in lines if (match := SETTING_LINE.match(line))]
-    assert sorted(keys) == sorted(name.upper() for cls in ALL_SETTINGS for name in cls.model_fields)
+    fields = {name.upper() for cls in ALL_SETTINGS for name in cls.model_fields}
+    compose = set(COMPOSE_VARIABLE.findall(COMPOSE_FILE.read_text()))
+    assert sorted(keys) == sorted(fields | compose)
     for index, line in enumerate(lines):
         if SETTING_LINE.match(line):
             above = lines[index - 1]

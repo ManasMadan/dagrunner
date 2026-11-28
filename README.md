@@ -37,6 +37,12 @@ make ps        # every service healthy, setup exited 0
 LangGraph's checkpoint tables, registering the workflows, declaring the queues) and then starts
 the API, the scheduler, two `1c0.5m` workers, one `2c2m` worker, the simulated external service
 and Grafana's all-in-one telemetry container. It returns when every service is healthy.
+`setup` waits up to a minute for Postgres and RabbitMQ to accept a connection before it starts,
+so a store that reports healthy a moment early does not fail the first `make up`. Every
+long-running service restarts on its own after it exits, and the scheduler and the workers
+exit with code 1 when their loop stops touching its health file for `STALL_TIMEOUT_S`, so one
+stuck in a call is restarted instead of left unhealthy. RabbitMQ keeps its queues and messages
+in a volume, as Postgres keeps its data.
 
 | What | Where |
 |---|---|
@@ -45,9 +51,16 @@ and Grafana's all-in-one telemetry container. It returns when every service is h
 | Grafana (logs in Loki, traces in Tempo, metrics in Prometheus) | http://localhost:3000 |
 | RabbitMQ's management UI (guest / guest) | http://localhost:15672 |
 
-If another Postgres already holds port 5432 on your machine, set `POSTGRES_HOST_PORT=5433` (or any
-free port) in your shell or `.env` before `make up`; only the published port moves. `make logs`
-follows every service, and `make down` stops the stack (add `-v` by hand to drop the volumes).
+Every port above, and Postgres's 5432 and RabbitMQ's 5672, can move when your machine already
+uses it: set `POSTGRES_HOST_PORT`, `RABBITMQ_HOST_PORT`, `RABBITMQ_MANAGEMENT_HOST_PORT`,
+`API_HOST_PORT`, `EXTERNAL_HOST_PORT`, `GRAFANA_HOST_PORT` or `OTLP_HOST_PORT` in your shell or
+`.env` before `make up` (`.env.example` lists them). Only the published port moves; the services
+still reach each other on the usual ports. A process you run by hand, and the demo scripts, then
+need the new port too: change `DATABASE_URL`, `RABBITMQ_URL`, `EXTERNAL_URL` or
+`OTEL_EXPORTER_OTLP_ENDPOINT` to match, and the demos follow `API_HOST_PORT` and
+`EXTERNAL_HOST_PORT` from your shell (or take `DEMO_API` and `DEMO_EXTERNAL` as whole URLs).
+`make doctor` asks Compose which port the API is on. `make logs` follows every service, and
+`make down` stops the stack (add `-v` by hand to drop the volumes).
 
 ### Configuration
 
@@ -79,6 +92,9 @@ comment. Compose overrides the hosts, `POOL`, `HEALTH_FILE` and `SERVICE_NAME` p
 | `RESULT_MAX_BYTES` | `262144` | The largest final state stored as a run's result |
 | `FAULTS` | empty | Crash points for the failure demos, `workflow.node:point@attempt`, comma-separated |
 | `HEALTH_FILE` | empty | The file a scheduler or worker touches while healthy |
+| `STALL_TIMEOUT_S` | `60` | How long that loop may go without touching it before the process exits with 1 |
+| `DB_STATEMENT_TIMEOUT_S` | `30` | The longest one SQL statement may run; shorter than `STALL_TIMEOUT_S` |
+| `DB_LOCK_TIMEOUT_S` | `10` | The longest one SQL statement may wait for a lock |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | empty (telemetry off) | Where OpenTelemetry exports over OTLP/HTTP |
 | `OTEL_EXPORT_TIMEOUT_S` | `1.0` | How long one export may take |
 | `SERVICE_NAME` | `dagrunner` | The service name on traces and metrics |

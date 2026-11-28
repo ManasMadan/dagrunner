@@ -741,7 +741,7 @@ Extra scenarios, also scripted and tested: a run crossing pools in `video_transc
 
 ## 23. Compose and configuration
 
-Services as in section 8. `api`, `scheduler` and the workers wait for `postgres` and `rabbitmq` to be healthy and for `setup` to complete. Health checks: `pg_isready`; `rabbitmq-diagnostics -q ping`; `/healthz` for `api` and `external`; for `scheduler` and workers, a heartbeat file checked by a small command. Worker services set CPU and memory limits equal to their pool's size, and a stop grace period longer than the cancel grace.
+Services as in section 8. `api`, `scheduler` and the workers wait for `postgres` and `rabbitmq` to be healthy and for `setup` to complete. Health checks: `pg_isready`; `rabbitmq-diagnostics -q check_port_connectivity` (`ping` can pass before the AMQP listener is open); `/healthz` for `api` and `external`; for `scheduler` and workers, a heartbeat file checked by a small command. Every long-running service has `restart: unless-stopped`, and because Compose restarts on exit rather than on a failed health check, the scheduler and the workers exit with code 1 when their loop leaves the heartbeat file untouched for `STALL_TIMEOUT_S`. `setup` retries its first connection to each store for a bounded time. Every published host port can be moved through an environment variable. Worker services set CPU and memory limits equal to their pool's size, and a stop grace period longer than the cancel grace.
 
 All settings come from one `.env` file (an `.env.example` is committed): database and broker URLs, `POOL`, `LLM_MODE`, `LLM_MODEL`, the external service URL, the timing values in section 6, `FAULTS`, and the OTLP endpoint.
 

@@ -20,6 +20,9 @@ The values are checked when they are read:
 - Durations, counts and limits must be above zero; the retry backoff factor must be at least 1.
   In `LlmSettings`, `MOCK_LLM_DELAY_S` may be zero but not negative.
 - `HEARTBEAT_TIMEOUT_S` must be longer than `HEARTBEAT_INTERVAL_S`.
+- `STALL_TIMEOUT_S` must be longer than `DB_STATEMENT_TIMEOUT_S`: a worker does not touch its
+  health file while one of its statements runs, so a slow statement must fail on its own
+  timeout before the stall limit ends the process.
 - `LLM_MODE=real` needs `LLM_MODEL` (`LlmSettings`).
 - Each `FAULTS` entry must read `workflow.node:point@attempt`, with no empty or repeated entry.
   `fault_set` returns them as a set. Each names a place where a node's process exits on purpose,
