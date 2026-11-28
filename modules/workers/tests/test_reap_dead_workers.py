@@ -83,3 +83,20 @@ def test_a_fresh_heartbeat_is_left_alone(h: Harness) -> None:
     h.clock.advance(29)
     assert h.reap.execute() == 0
     assert (h.runs.read(run).state, h.calls) == (RunState.RUNNING, [])
+
+
+def test_a_run_whose_completion_raises_does_not_stop_the_others(h: Harness) -> None:
+    """A broken stale run is logged and passed over; the dead worker behind it is still reaped.
+
+    A run with no nodes to charge makes `CompleteSegment` raise. It went silent first, so it
+    sorts ahead of the healthy run and would stop the pass if the failure were not contained.
+    """
+    broken = h.runs.running(nodes=())
+    h.clock.advance(1)
+    healthy = h.runs.at_nodes(h.runs.running(), ("b",))
+    h.clock.advance(31)
+    assert h.reap.execute() == 1
+    assert (h.runs.read(broken).state, h.runs.read(healthy).state) == (
+        RunState.RUNNING,
+        RunState.RETRY_WAIT,
+    )

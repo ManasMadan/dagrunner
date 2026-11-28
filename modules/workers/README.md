@@ -79,8 +79,9 @@ transaction of its own, then completes each through `CompleteSegment`: a `runnin
 with the retryable `WorkerLost` (`worker_lost`), charged to the nodes it was running, and a
 `cancelling` one is confirmed cancelled. Going through `CompleteSegment` means a dead worker is
 handled by the same code and the same segment guard as any other outcome, so a worker that was
-only slow and reports later changes nothing. `DeadWorkerJob` runs it every 5 s in the
-scheduler.
+only slow and reports later changes nothing. A run whose completion raises is logged with its
+run ID and passed over, so it cannot stop the other dead workers' runs being recovered.
+`DeadWorkerJob` runs it every 5 s in the scheduler.
 
 `write_report` and `read_report` (`services/segment_report_file.py`) carry the report as JSON,
 written through a rename so the parent never reads half of one. `watch_parent`
