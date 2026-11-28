@@ -103,8 +103,10 @@ pydantic_settings.msg = "Only core/config, the apps, external and the managers r
 "migrations/**" = ["TID251"]
 "scripts/**" = ["S603", "TID251"]
 # The worker starts the segment process from the fixed command its app passes in, followed by
-# arguments it builds itself (IDs, numbers, a path in its own temporary folder).
+# arguments it builds itself (IDs, numbers, a path in its own temporary folder). The segment
+# server is started the same way, from its fixed command and the numbers of two pipes.
 "modules/workers/services/subprocess_launcher.py" = ["S603"]
+"modules/workers/services/preloaded_launcher.py" = ["S603"]
 # The developer tooling runs git, ruff, basedpyright and pytest with arguments built from
 # file names in this checkout, so S603's warning about untrusted input does not apply. Each
 # tool is still resolved to its full path (S607 stays on).

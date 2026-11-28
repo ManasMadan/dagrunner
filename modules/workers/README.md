@@ -2,7 +2,7 @@
 
 This module runs runs on workers (spec section 12). It has two sides: the worker parent,
 which takes runs off its pool's queue and supervises one segment at a time, and the child
-process, `python -m apps.segment.main`, which drives the run's graph until the segment ends
+process, `apps.segment.main`, which drives the run's graph until the segment ends
 and leaves a report file for the parent.
 
 ## The worker parent
@@ -45,6 +45,20 @@ telemetry's `span_in_trace` here; the loop itself never imports telemetry.
 so it leads its own process group and stopping it signals the whole group, even after the
 child itself has exited, so whatever it started goes with it. The parent never imports
 workflow code.
+
+`PreloadedLauncher` (`services/preloaded_launcher.py`), the default (`SEGMENT_LAUNCHER`),
+gives the child the same contract without the 3 s a fresh Python spends importing LangGraph
+and the platform. It starts a segment server once (`apps/segment_server/main.py`), which
+imports `apps.segment.main` and then runs `serve_forks` (`services/fork_server.py`): a ready
+line once the imports are done, which the worker waits for before it takes any run, then one
+JSON line per request over a pipe, answered in turn. A start request forks a child that calls
+`setsid` before its PID is sent back, so the worker signals its group as before; a poll
+request reaps the child if it has ended and returns its exit code. The child's parent is the
+server, so `--parent-pid` names the server, and the server leaves as soon as the worker's pipe
+closes, which orphans the child as a dead worker always has. If the server dies, the running
+child's group is killed and counted as killed, and the next segment starts a new server; a
+server that does not answer within the reply timeout is killed too. The server only imports,
+and refuses to fork with a second thread, so no connection or thread is shared across a fork.
 
 The worker handles SIGTERM only. SIGINT (Ctrl-C in a terminal) goes to the foreground process
 group, which ends the worker at once; the child, in its own group, is not told, but its parent
