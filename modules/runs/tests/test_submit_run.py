@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
 import pytest
+from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
 from apps.postgres_unit_of_work import PostgresUnitOfWork
@@ -33,6 +34,8 @@ from tests.support.fakes import FakeClock
 from tests.support.registration import DEFAULTS, POOLS, WORKFLOWS, register_samples
 
 pytestmark = pytest.mark.integration
+
+JSON_OBJECT = TypeAdapter(dict[str, object])
 
 type Factory = Callable[[], PostgresUnitOfWork]
 
@@ -297,3 +300,26 @@ def test_a_failed_admit_after_the_commit_is_logged_and_passed_over(
     with uow_factory() as uow:
         assert uow.runs.get(result.run.id) == result.run
     assert '"admit_after_submit_failed"' in capsys.readouterr().out
+
+
+def submitted_lines(out: str) -> list[dict[str, object]]:
+    """The `run_submitted` lines among what was written to stdout."""
+    lines = [JSON_OBJECT.validate_json(line) for line in out.splitlines() if line.startswith("{")]
+    return [line for line in lines if line["event"] == "run_submitted"]
+
+
+def test_each_submit_logs_the_run_it_got_and_whether_it_was_a_repeat(
+    submit: SubmitRun, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A first submit and its repeat each write one `run_submitted` line naming the same run."""
+    first = submit.execute(KEYED)
+    submit.execute(KEYED)
+    lines = submitted_lines(capsys.readouterr().out)
+    expected = {
+        "run_id": str(first.run.id),
+        "workflow": "linear",
+        "version": first.run.workflow_version,
+        "tenant_id": "a",
+    }
+    assert [{key: line[key] for key in expected} for line in lines] == [expected, expected]
+    assert [line["repeat"] for line in lines] == [False, True]

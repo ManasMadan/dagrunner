@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 
 from core.clock import Clock
+from core.logging import setup_logger
 from core.statemachine import StateMachine
 from core.types import JsonObject
 from modules.runs.dto.run_dto import Run
@@ -13,12 +14,16 @@ from modules.runs.enums.run_state import RunState
 from modules.runs.protocols.runs_unit_of_work_protocol import RunsUnitOfWork
 from modules.runs.protocols.state_change_listener_protocol import StateChangeListener
 
+logger = setup_logger(__name__)
+
 
 class Transitioner:
     """Fires a named event on a run: the machine picks the target, one guarded update writes it.
 
     It is the only caller of the run repository's `transition`, so nothing else ever writes a
-    run's state.
+    run's state, and the one place that logs every change. The line is written when the change
+    is, inside the caller's transaction: a change that later rolls back has still been logged,
+    and the state history is the record of what committed.
     """
 
     def __init__(
@@ -55,4 +60,14 @@ class Transitioner:
         change = StateChange(run.id, event, run.state, target, self._clock.now(), detail or {})
         for listener in self._listeners:
             listener.on_change(uow, change)
+        # Here rather than in a listener: a `StateChange` carries no workflow or tenant.
+        logger.info(
+            "run_state_changed",
+            run_event=event.value,
+            from_state=run.state.value,
+            to_state=target.value,
+            run_id=str(run.id),
+            workflow=run.workflow_name,
+            tenant_id=str(run.tenant_id),
+        )
         return moved

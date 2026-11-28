@@ -79,4 +79,4 @@ def test_a_failed_dispatch_is_logged_and_the_run_stays_ready(
     with capture_logs() as logs:
         assert retry_due.execute() == 1
     assert h.runs.read(run).state is RunState.READY
-    assert [e["event"] for e in logs] == ["dispatch_after_retry_due_failed"]
+    assert [e["event"] for e in logs] == ["run_state_changed", "dispatch_after_retry_due_failed"]

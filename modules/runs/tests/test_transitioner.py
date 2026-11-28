@@ -3,6 +3,7 @@
 from collections.abc import Callable
 
 import pytest
+from pydantic import TypeAdapter
 
 from apps.postgres_unit_of_work import PostgresUnitOfWork
 from core.statemachine import InvalidTransition
@@ -13,6 +14,8 @@ from tests.support.builders import new_run
 from tests.support.fakes import FakeClock
 
 pytestmark = pytest.mark.integration
+
+JSON_OBJECT = TypeAdapter(dict[str, object])
 
 type Factory = Callable[[], PostgresUnitOfWork]
 
@@ -132,3 +135,30 @@ def test_the_history_row_and_the_state_change_commit_together(
         assert build_transitioner(clock).fire(uow, run, RunEvent.ADMIT) is not None
         # leaving without a commit rolls back both
     assert read(uow_factory, run) == (run, [])
+
+
+FIELDS = ("run_event", "from_state", "to_state", "run_id", "workflow", "tenant_id")
+
+
+def test_each_change_made_is_logged_with_the_run_s_workflow_and_tenant(
+    uow_factory: Factory, clock: FakeClock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A change writes one `run_state_changed` line; a change refused writes none."""
+    run = insert(uow_factory, clock)
+    transitioner = build_transitioner(clock)
+    with uow_factory() as uow:
+        transitioner.fire(uow, run, RunEvent.ADMIT)
+        transitioner.fire(uow, run, RunEvent.CANCEL)  # stale: it still thinks `queued`
+        uow.commit()
+    lines = [JSON_OBJECT.validate_json(line) for line in capsys.readouterr().out.splitlines()]
+    changed = [line for line in lines if line["event"] == "run_state_changed"]
+    assert [{key: line[key] for key in FIELDS} for line in changed] == [
+        {
+            "run_event": "admit",
+            "from_state": "queued",
+            "to_state": "ready",
+            "run_id": str(run.id),
+            "workflow": run.workflow_name,
+            "tenant_id": str(run.tenant_id),
+        }
+    ]

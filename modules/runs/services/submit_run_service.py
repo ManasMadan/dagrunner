@@ -48,13 +48,25 @@ class SubmitRun:
         only for a new run.
         """
         try:
-            return self._submit(request)
+            result = self._submit(request)
         except DuplicateIdempotencyKey:
             # A racing submit with the same key committed between my lookup and my insert.
             # The unique index decided; going again finds its run and compares the requests.
             # That is safe: my insert waited on the index until the winner's transaction ended,
             # so the violation only arrives once the winner's row is committed and visible.
-            return self._submit(request)
+            result = self._submit(request)
+        # One line per accepted submit, a repeat included, so the logs name the run a request
+        # got without anyone reading the database.
+        run = result.run
+        logger.info(
+            "run_submitted",
+            run_id=str(run.id),
+            workflow=run.workflow_name,
+            version=run.workflow_version,
+            tenant_id=str(run.tenant_id),
+            repeat=result.replayed,
+        )
+        return result
 
     def _submit(self, request: SubmitRequest) -> SubmitResult:
         """Look the key up and create the run if it is new, in one transaction."""
