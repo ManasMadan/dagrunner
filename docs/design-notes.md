@@ -158,7 +158,9 @@ The README lists every known limitation. The ones that follow from the choices a
 - Tasks inside a node are at least once; side effects rely on their idempotency key.
 - Exactly-once delivery to an external system needs that system to dedupe on the key.
 - Nodes in the same LangGraph step must share a pool, and a limited node runs alone in its step.
-- Moving between pools costs a queue hop and a new child process per hand-off.
+- Moving between pools costs a queue hop and a new segment per hand-off. The segment is forked
+  from a warm segment server, so it skips the 3 s of imports a fresh Python paid, but its own
+  set-up (the database, the checkpointer, the managers) still takes a few hundred milliseconds.
 - Only one scheduler instance is tested, though every job uses `FOR UPDATE SKIP LOCKED` and
   guarded updates so a second would not corrupt anything.
 - LangGraph's checkpoint tables are never pruned.

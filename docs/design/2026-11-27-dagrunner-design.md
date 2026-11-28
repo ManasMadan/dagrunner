@@ -403,7 +403,7 @@ All selects use `FOR UPDATE SKIP LOCKED` and all changes are guarded, so a secon
 **Worker loop** (`modules/workers/services/run_worker.py`, started by `apps/worker/main.py`), one run at a time, `prefetch_count=1`:
 
 1. Receive a message; `ClaimRun`. Stale: acknowledge, next.
-2. Start the child: `python -m apps.segment.main --run-id ... --segment ... --pool ... --report-file ...`, in its own process group.
+2. Start the child with `--run-id ... --segment ... --pool ... --report-file ... --parent-pid ...`, as the leader of its own session and process group. By default it is forked from the worker's segment server (below); with `SEGMENT_LAUNCHER=subprocess` it is a fresh `python -m apps.segment.main`.
 3. Babysit once a second:
    - service the RabbitMQ connection (keeps AMQP heartbeats alive);
    - every 5 s, `HeartbeatRun`. If it reports the run is `cancelling`, stop the child (SIGTERM to the group, 5 s grace, SIGKILL). If the run was taken over, stop the child and drop the work. If heartbeats have been failing for as long as the heartbeat timeout, assume the run is lost and do the same;
@@ -424,6 +424,17 @@ These steps are the supervision machine of section 9. The worker keeps that stat
 6. When the stream ends, read the checkpoint again and write a report: finished with the final state; paused with the approval payload; stopped with the next nodes (`CompleteSegment` looks their pool up in the snapshot); or failed with the node and the classified error.
 
 A watchdog thread ends the child if its parent process disappears, so a killed worker never leaves a graph running on its own.
+
+**Segment server** (`apps/segment_server/main.py`, running `modules/workers/services/fork_server.py`). Starting Python and importing LangGraph, LangChain and the platform takes about 3 s, which a fresh process per segment paid every time, so a two-segment run spent about 6 s just starting. Each worker therefore starts one segment server, which imports `apps.segment.main` once and then forks a child per segment. This changes the original design, in which every segment was a new process started from scratch; the child's contract stays the same:
+
+- The server only imports. It reads no settings, opens no connection and starts no thread (it refuses to fork if a thread exists), so nothing a child must not share crosses the fork. Each child sets up logging and telemetry, imports the managers, and opens its engine and checkpointer itself.
+- The worker waits for the server's ready line before it takes any run, so no segment start waits on the imports while a run is held and heartbeats are due.
+- The child calls `setsid` before the server answers with its PID, so the worker signals the child's group, grandchildren included, exactly as before.
+- The child's parent is the server, so `--parent-pid` names the server. The server leaves the moment the worker's request pipe closes, so a dead worker still orphans the child, which exits 71 within a second or so.
+- The server reaps the child; the worker's `poll` asks it over the pipe and gets the exit code (negative for a signal). If the server dies, the worker kills the child's group, counts it as killed, and starts a new server for the next segment. A server silent past a long reply timeout is killed the same way.
+- The child returns from the fork loop into the app and exits through the normal interpreter exit, so its exit handlers (the telemetry flush) run as in a fresh process. A fault point still exits 70.
+
+On macOS the Objective-C runtime refuses class set-up in a forked child; the server is single-threaded when it forks, so the launcher turns that check off for it (`OBJC_DISABLE_INITIALIZE_FORK_SAFETY`), and the same code runs there and in the Linux containers.
 
 **Inside a node.** A node is a plain function of the graph state. Three platform functions are available to it:
 
@@ -535,6 +546,7 @@ For each thing left out, what a new class or file implements. None needs an edit
 |---|---|---|
 | A new workflow | a graph function and a YAML file in a new manager folder | triage, video transcode |
 | A new worker type | a `pools.yaml` entry and a Compose service | `1c0.5m`, `2c2m` |
+| Another way to start a segment | `ChildLauncher` | the preloaded segment server, a fresh subprocess |
 | Dynamic fan-out, sub-graphs, loops | LangGraph itself, inside a graph (`Send`, subgraphs, cycles) | whatever a graph uses |
 | A retry curve or error rule | `RetryPolicy`, `ErrorClassifier` | exponential backoff; the rules in section 12 |
 | A new limit (rate per window, per pool) | `LimitRule` | the four in section 13 |
@@ -593,7 +605,7 @@ dagrunner/
   apps/
     platform.py        Platform and build_platform: every module wired once, shared by every process
     postgres_unit_of_work.py   the concrete unit of work holding every repository
-    api/ scheduler/ worker/ segment/ setup/ health/    main.py in each: one entry point per process
+    api/ scheduler/ worker/ segment/ segment_server/ setup/ health/    main.py in each: one entry point per process
   managers/
     ticket_triage/     __main__.py, graph.py, nodes.py, prompts.py, schemas.py, mock_llm.py, settings.py, tests/, README.md
     video_transcode/   __main__.py, graph.py, nodes.py, tests/, README.md
@@ -606,7 +618,7 @@ dagrunner/
   CLAUDE.md  openapi.json  docker-compose.yml  Makefile  pyproject.toml  README.md
 ```
 
-`apps/segment` is the worker's child process (section 12): it is the one app that imports `managers`, which is why it is separate from `apps/worker`. `apps/health` is the command the containers run as their health check.
+`apps/segment` is the worker's child process (section 12): it is the one app that imports `managers`, which is why it is separate from `apps/worker`. `apps/segment_server` is the process a worker forks those children from; it imports `apps.segment.main` and nothing else, and the managers are still imported in each child. `apps/health` is the command the containers run as their health check.
 
 **Module order.** Modules import only modules below them in this list, and `core` imports no module:
 
@@ -759,7 +771,7 @@ The README covers: prerequisites (Docker); `make up`; developer setup (`make set
 - Exactly-once delivery to an external system holds only when that system dedupes on the key.
 - A worker frozen for longer than the heartbeat timeout can finish the node it was in while its replacement runs the same node. The segment number keeps the platform's own state correct; the node's side effect is covered only by its idempotency key.
 - Nodes that run in the same step must share a pool, and a node with a concurrency limit must run alone in its step.
-- Moving a run to another pool costs a queue hop and a new child process, so a graph that alternates pools on every node pays that each time.
+- Moving a run to another pool costs a queue hop and a new segment, so a graph that alternates pools on every node pays that each time. A segment forked from a warm segment server starts in milliseconds, but its own set-up (settings, managers, the database and the checkpointer) still takes a few hundred milliseconds.
 - Stopping before a node relies on a LangGraph setting documented for stepping through a graph; its behaviour is pinned by tests, and a LangGraph upgrade must pass them.
 - A node's code is not versioned; old runs depend on old graph functions staying in the codebase.
 - A workflow's run limit can be exceeded briefly when a run resumes after approval.

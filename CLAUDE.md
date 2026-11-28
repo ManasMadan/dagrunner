@@ -43,8 +43,8 @@ Feature modules on a shared kernel (spec section 20); there is no `dagrunner` pa
   (`request_approval`, `report_progress`, `run_context`, the checkpointer, the local
   runner), `workers` (the segment runner, supervision, the worker loop), `llm`, `telemetry`
 - `apps/<process>/main.py`: one entry point per process (`api`, `scheduler`, `worker`,
-  `segment`, `setup`, `health`), wiring only; `apps/platform.py` builds the platform and
-  `apps/postgres_unit_of_work.py` is the concrete unit of work every module shares
+  `segment`, `segment_server`, `setup`, `health`), wiring only; `apps/platform.py` builds the
+  platform and `apps/postgres_unit_of_work.py` is the concrete unit of work every module shares
 - `managers/`: one folder per workflow (`ticket_triage`, `video_transcode`)
 - `external/` (the simulated external service), `workflows/` (each workflow's YAML and
   `pools.yaml`), `migrations/` (Alembic)

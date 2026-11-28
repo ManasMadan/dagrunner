@@ -58,7 +58,10 @@ I follow a high-severity ticket_triage run, since it touches most of the moving 
 4. **Claim.** A `1c0.5m` worker takes the message and fires `claim`, which bumps the run's
    segment number and records the worker's ID. If the claim changes no row, the message was
    stale or a duplicate, and the worker acknowledges and drops it.
-5. **Run a segment.** The worker starts `python -m apps.segment.main` as a child process. The
+5. **Run a segment.** The worker asks its segment server, a process it started once that has
+   LangGraph and the platform imported already, to fork a child for the segment; the child runs
+   `apps.segment.main` in a session of its own, so a fresh Python's 3 s of imports is not paid
+   per segment (`SEGMENT_LAUNCHER=subprocess` starts a fresh process instead). The
    child builds the graph registered for the run's workflow and version, compiles it with
    LangGraph's Postgres checkpointer (the thread ID is the run ID) and streams it. LangGraph
    saves a checkpoint after each node, and inside a node every LangGraph task (each LLM call,
