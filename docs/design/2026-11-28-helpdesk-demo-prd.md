@@ -18,54 +18,58 @@ That is a new workflow, not an edit to `ticket_triage`. The demos and e2e tests 
 ## Users
 
 - **Customer:** submits a ticket and watches its status and thread. They see only their own tickets.
-- **Admin:** sees every ticket. They review drafts, choose the outcome, reply on threads and close tickets.
+- **Admin:** sees every ticket. They review each proposal, approve or reject its action, reply on threads and close tickets.
 
 There is no real authentication. The demo identifies the customer by a name they type, kept in a cookie. `/admin` is open to anyone. This is a local demo, and the README will say so.
 
 ## User stories
 
 1. As a customer I submit a ticket with a subject and description, and I see it straight away with the status "Received".
-2. As a customer I see my tickets with their status, and open one to read the thread: my message, then any reply.
+2. As a customer I see my tickets with their status, and open one to read the thread: my messages, the replies and the actions taken.
 3. As a customer who asked a product question ("How do I export my data?"), I get an answer within seconds, with no admin involved.
 3a. As a customer whose ticket needs a person, I get an automatic acknowledgement within seconds: my ticket number, which team has it, and roughly when they'll reply.
-4. As an admin I see a queue of tickets waiting for review, each showing its classification and the drafted reply.
-5. As an admin I can edit the draft and then pick one of three outcomes:
-   - **Send and close:** the reply goes out and the ticket is closed.
-   - **Send, keep open:** the reply goes out and the ticket stays open, because someone still has to act on it, for example to issue the refund.
-   - **Reject:** nothing is sent and the ticket is closed with no reply.
-6. As an admin I can read auto-answered tickets and add a reply to their thread.
-7. As an admin I can reply on any open ticket and close it when it's done.
+3b. As a customer I can reply on my ticket while it is open; the assistant plans the next step with my new message. A closed ticket takes no replies: I open a new one.
+4. As an admin I see a queue of tickets that need a reply, each with its classification, the drafted reply, the one action the assistant suggests (a refund or a password reset, with its arguments) and whether it suggests closing.
+5. As an admin I edit the draft and click one button: approve or reject the action and keep the ticket open or close it, send the message without deciding the action, send and close, or close without a reply. An approved action runs once against the outside service and is noted on the thread. A rejected one is never suggested again on that ticket.
+6. As an admin I decide when a ticket closes; the assistant only suggests it, and when it does, the closing buttons are the highlighted ones.
+7. As an admin, when a ticket's run fails I can retry it (the platform's replay, which does not run an action twice) or close it.
 8. As anyone, I can open "View run" on a ticket and see the dagrunner run behind it: its state, steps and history.
 
 ## Ticket statuses
 
-The helpdesk keeps its own ticket state as an explicit state machine on `core/statemachine`, as the repo's rules require:
+The helpdesk keeps its own ticket state as an explicit state machine on `core/statemachine`, as the repo's rules require. Every ticket is one run that lives until the ticket is closed, so "open" means waiting on the customer.
 
 | Status | Shown as | How it gets there |
 |---|---|---|
-| `received` | Received / Being triaged | The ticket is submitted and its run is queued or running. |
-| `awaiting_review` | Waiting for review | The run is in `awaiting_approval`. |
-| `answered` | Answered | The workflow delivered an automatic answer. |
-| `open` | Replied, in progress | The admin chose "Send, keep open". |
-| `closed` | Closed | The admin chose "Send and close", the admin closed it later, or the draft was rejected. |
-| `failed` | Something went wrong | The run failed or was dead-lettered. The admin can retry it with the platform's replay. |
+| `received` | Received | The ticket is submitted, or retried after a failure, and its run is working. |
+| `awaiting_review` | Needs reply (customer: "Waiting for our team") | The run is paused and its proposal waits on the admin. |
+| `answered` | Answered automatically | The workflow delivered an automatic answer. |
+| `open` | Waiting on customer | The admin's click was delivered and the ticket stays open. |
+| `closed` | Closed | The admin closed it, or the run was rejected through the platform's API. |
+| `failed` | Something went wrong | The run failed or was cancelled. The admin can retry or close it. |
 
-Events: `submit`, `await_review`, `deliver(resolution)`, `reject`, `admin_reply` (allowed in `answered` and `open`), `close`, `fail`. The two run-driven statuses, `awaiting_review` and `failed`, are synced from the run's state whenever the helpdesk reads a ticket. There is no background poller.
+Events: `await_review`, `deliver_answered`, `deliver_open`, `deliver_closed`, `reject`, `fail`, `retry`, `close_failed`. A customer's reply is not an event: it adds a message, and the run's next pause moves the status. The run-driven events are synced from the run whenever the helpdesk reads a ticket. There is no background poller.
 
 ## The `helpdesk` workflow
 
+One run per ticket, which lives until the admin closes the ticket. Each turn, the LLM proposes a reply, at most one action and whether to suggest closing; the run pauses; the admin's decision comes back in the approval's `response`; the run carries it out and goes round again or ends. Only the admin's decision ends it.
+
 ```
-classify ──┬── platform ──> answer ──> send(resolution=answered) ──> END
-           └── other ─────> acknowledge ──> draft ──> review (pause) ──> send(resolution from admin) ──> END
+                 ┌── platform ──> answer ───────────────────────┐
+START ─> classify                                               v
+                 └── other ─────> acknowledge ──> propose ──> review (pause)
+                                                    ^   ^        │
+                                                    │   └────────┤ customer replied
+                                                    │            │ decision
+                                                    └── open ── act ── closed ──> END
 ```
 
-- **acknowledge:** the LLM writes a receipt for the customer (the ticket number, which team has it, and when to expect a reply, sooner for high severity). It goes into the thread straight away under its own idempotency key (`<run_id>:acknowledge`), so the customer knows the ticket landed before any human has looked at it.
-
-- **classify:** the same structured classification as `ticket_triage`, plus a `platform` category for product questions.
-- **answer:** the LLM answers from a short FAQ for a fictional product, which is in the prompt (`helpdesk/knowledge/faq.md`).
-- **draft:** the same as `ticket_triage`'s draft.
-- **review:** `request_approval` with the draft and the classification. On approve, it reads the admin's edited reply and resolution (see "Platform change"). A reject ends the run at the platform as it does today, and the helpdesk closes the ticket.
-- **send:** posts `{ticket_id, reply, resolution}` to the helpdesk's `/deliveries` endpoint with the run's stable idempotency key. The reply lands in the thread exactly once, even across a crash. This is the same guarantee demo 06 shows, made visible in a UI.
+- **classify:** the same structured classification as `ticket_triage`, plus a `platform` category for product questions. It starts the thread with the description.
+- **answer:** the LLM answers from a short FAQ for a fictional product, which is in the prompt. The answer goes to `act` as a decision with no admin, so it is delivered by the same code as an admin's reply.
+- **acknowledge:** the LLM writes a receipt (the ticket number, which team has it, and when to expect a reply, sooner for high severity), delivered at once under `<run_id>:acknowledge`.
+- **propose:** when the customer spoke last, the LLM, with three tools bound (`issue_refund`, `reset_password`, `close_ticket`), drafts the next reply and calls at most one tool; otherwise there is nothing to answer and the proposal is empty and waits on the customer, with no LLM call. A tool already done or declined on this ticket is never proposed again.
+- **review:** pauses with the proposal. The response is the admin's decision (`{type: "decision", thread, reply, action: approve | reject | null, close}`) or the helpdesk's word that the customer wrote again (`{type: "customer_replied", thread}`), which re-plans. Anything else fails the run for good.
+- **act:** runs an approved action against `external/` under `<run_id>:act:<turn>:<tool>`, then makes exactly one delivery under `<run_id>:act:<turn>`, with the reply (or none), the resolution (`answered` for the auto-answer, else `open` or `closed`) and the action taken. It retries up to five times; the keys make a retry or a crash repeat nothing.
 
 `ticket_triage` and the `external` service stay as they are, along with their demos.
 
@@ -78,20 +82,20 @@ ApprovalBody.response: JsonObject | None   # stored with the approval, handed to
 ApprovalDecision.response: JsonObject | None
 ```
 
-The helpdesk sends `{"reply": "...", "resolution": "closed" | "open"}`. The helpdesk's submit form, like every caller, gets a 422 for an input that doesn't match the workflow's input shape (see `input_schema` in the spec). The platform doesn't look inside the object, so other workflows can use it for their own purposes. That keeps it open-closed. It is validated as JSON the same way the approval payload already is, and it shows in run detail under `approvals`.
+The helpdesk sends a decision or a customer reply (see the workflow above). The helpdesk's submit form, like every caller, gets a 422 for an input that doesn't match the workflow's input shape (see `input_schema` in the spec). The platform doesn't look inside the object, so other workflows can use it for their own purposes. That keeps it open-closed. It is validated as JSON the same way the approval payload already is, and it shows in run detail under `approvals`.
 
 ## The helpdesk app
 
 It is a new top-level package `helpdesk/`, shaped like `external/`: its own small FastAPI service with SQLite through SQLAlchemy, its own Compose service on port 8002, and the same role folders, conventions test and 100% coverage as the rest of the repo.
 
-- **Data:** `tickets` (id, customer, subject, description, status, run_id, classification, created_at) and `messages` (ticket_id, author `customer|assistant|admin`, body, at). `deliveries` keys on the idempotency key, so a repeated send is a no-op.
+- **Data:** `tickets` (id, customer, subject, description, status, run_id, created_at) and `messages` (ticket_id, author `customer|assistant|admin|system`, body, at, whether it is the acknowledgement). `deliveries` keys on the idempotency key, so a repeated send is a no-op.
 - **Talking to dagrunner:** server-side over HTTP with `httpx`. Submits use `Idempotency-Key = ticket id`, so a double-clicked submit makes one run. The browser never calls the platform API directly, so the platform needs no CORS change.
-- **UI:** server-rendered Jinja2 pages with plain HTML forms and a little CSS. No JavaScript build, no SPA. Pages that show an in-flight ticket refresh every two seconds until it settles.
+- **UI:** server-rendered Jinja2 pages with plain HTML forms and a little CSS. No JavaScript build, no SPA. Pages refresh every two seconds while the run works, never under a reply box.
   - `/`: enter a name, then go to the customer view.
   - `/tickets`: the customer's tickets and the submit form.
-  - `/tickets/{id}`: the thread and status.
-  - `/admin`: tabs for Needs review, Answered automatically, Open and Closed.
-  - `/admin/tickets/{id}`: the thread, the classification, an editable draft with the outcome buttons, a reply box, a close button and a "View run" link.
+  - `/tickets/{id}`: the thread, the status and a reply box while the ticket is live.
+  - `/admin`: tabs for Needs reply, Answered automatically, Waiting on customer, In progress, Closed, Failed and All.
+  - `/admin/tickets/{id}`: the thread, the classification, the proposal (an editable draft, the suggested action and its arguments, one button per choice), Retry and Close for a failed ticket, and a "View run" link.
 
 ## LLM
 
@@ -111,21 +115,23 @@ Either one is one new dependency plus `.env` values, and is not part of this dem
 
 - Unit tests for the ticket machine, the status sync, the mock's new rules, the `response` field and each route. The new package is held to 100% line and branch coverage.
 - One e2e test per path:
-  - A platform question ends `answered`, with an assistant message.
-  - A billing ticket goes to `awaiting_review`, then an edited send-and-close ends `closed` with the edited text in the thread.
-  - Send-keep-open ends `open`, then an admin reply and close.
-  - A reject ends `closed` with no reply.
-  - A crash after send leaves exactly one reply in the thread.
-- `scripts/demo/13_helpdesk.sh` walks the two main paths through the helpdesk's HTTP API.
+  - A product question is answered automatically, then closed by the admin.
+  - An approved refund runs once against the external service; the customer's thanks re-plans the run, which suggests closing; Send and close ends it.
+  - A rejected password reset is not proposed again, and the ticket closes with nothing sent outside.
+  - A customer reply sent while the run is busy is still seen at its next pause.
+  - A crash after the action leaves exactly one refund.
+- `scripts/demo/13_helpdesk.sh` walks the first three paths through the helpdesk's HTTP API.
 
 ## Out of scope
 
-Real authentication, email, attachments, SLAs, assignment to particular admins, search, more than one tenant in the UI, customer replies after submitting, and a real LLM provider beyond the configuration that already exists.
+Real authentication, email, attachments, SLAs, assignment to particular admins, search, more than one tenant in the UI, customer replies to a closed ticket (they open a new one), auto-close of any kind, more than one action per turn, action arguments the admin edits, and a real LLM provider beyond the configuration that already exists.
 
 ## Decisions
 
-1. **Admin outcomes:** Send and close, Send and keep open, and Reject. Approving always sends, so "approve" is the two send buttons rather than a third one.
-2. **Editing the draft:** the admin can edit the reply before it's sent. It reaches the node through the approval's new `response` field.
-3. **Customer follow-ups:** none. A customer submits and then reads their thread; replies come from the assistant and admins.
-4. **Automatic answers:** they come from a short FAQ for a fictional product, kept in `helpdesk/knowledge/faq.md`.
-5. **LLM:** the demo runs on the mock. Real mode stays configurable as it is today, and the free providers above are documented for anyone who wants to try them.
+1. **One looping run per ticket:** each turn the LLM proposes a reply, at most one action and maybe a close; the run pauses; the admin's click is carried out and the run goes round again or ends.
+2. **Admin buttons:** approve or reject the proposed action (keep open or close), send a message, send and close, close without reply. Every sending button sends what is in the box; an empty box sends nothing.
+3. **Editing the draft:** the admin can edit the reply before it's sent. It reaches the node through the approval's `response` field.
+4. **Customer follow-ups:** a customer can reply on a live ticket; the reply resumes the paused run so it plans again.
+5. **Closing:** only the admin closes a ticket. The assistant can suggest it.
+6. **Automatic answers:** they come from a short FAQ for a fictional product, and only on the first turn.
+7. **LLM:** the demo runs on the mock. Real mode stays configurable as it is today, and the free providers above are documented for anyone who wants to try them.

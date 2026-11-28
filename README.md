@@ -115,13 +115,17 @@ comment. Compose overrides the hosts, `POOL` and `HEALTH_FILE` per service.
 ### The helpdesk demo app
 
 `make up` also starts a small helpdesk on port 8002 (`helpdesk/`, with its own README) that
-shows what the platform is for. A customer types a name, submits a ticket and watches its
-thread; every ticket runs as the `helpdesk` workflow. A product question is answered at once
-from a short FAQ. Anything else gets an automatic acknowledgement, then waits in the admin
-console at `/admin`, where an admin edits the drafted reply and picks Send and close, Send,
-keep open, or Reject. Each ticket's page links to the run behind it: its state, steps, history
-and approvals, as `GET /runs/{id}` shows them. There is no authentication: the customer is
-whatever name is in a cookie and `/admin` is open to anyone, because this is a local demo.
+shows what the platform is for. A customer types a name, submits a ticket, watches its thread
+and can reply on it; every ticket is one `helpdesk` run that lives until the admin closes it. A
+product question is answered at once from a short FAQ. Anything else gets an automatic
+acknowledgement, and then the run loops: the LLM proposes a reply, at most one action (a refund
+or a password reset) and maybe a close, and waits in the admin console at `/admin`. The admin
+edits the reply and clicks one button (approve or reject the action, send, close); the run
+carries it out, running an approved action once against the external service, and goes round
+again or ends. A customer's reply makes the waiting run plan again. Each ticket's page links to
+the run behind it: its state, steps, history and approvals, as `GET /runs/{id}` shows them.
+There is no authentication: the customer is whatever name is in a cookie and `/admin` is open to
+anyone, because this is a local demo.
 
 ## Developer setup
 
@@ -175,7 +179,7 @@ make demo-all    # all thirteen, in order, stopping at the first failure (about 
 | `demo-10` | Cron | With the `nightly` schedule's next fire moved three days back, the scheduler makes exactly one catch-up run, then schedules the next night |
 | `demo-11` | A node limit | Of two video runs the second waits in `ready` until the first leaves `transcode` |
 | `demo-12` | Version pinning | A version 1 run finishes without `verify` after version 2 is loaded; a new run gets version 2 |
-| `demo-13` | The helpdesk | Through the helpdesk's own HTTP API: a product question ends `answered` with the assistant's reply; a billing ticket gets an acknowledgement, waits for review, and an edited Send and close ends `closed` with the edited text; a rejected one ends `closed` with no reply |
+| `demo-13` | The helpdesk | Through the helpdesk's own HTTP API: a product question is answered automatically, then closed by the admin; an approved refund runs once against the external service with its turn's key, and the customer's thanks leads to Send and close; a rejected password reset is not proposed again and the ticket closes with nothing sent outside |
 
 Some details of how they work, since they reach into the stack:
 
