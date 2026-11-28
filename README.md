@@ -118,11 +118,12 @@ comment. Compose overrides the hosts, `POOL` and `HEALTH_FILE` per service.
 shows what the platform is for. A customer types a name, submits a ticket, watches its thread
 and can reply on it; every ticket is one `helpdesk` run that lives until the admin closes it. A
 product question is answered at once from a short FAQ. Anything else gets an automatic
-acknowledgement, and then the run loops: the LLM proposes a reply, at most one action (a refund
-or a password reset) and maybe a close, and waits in the admin console at `/admin`. The admin
-edits the reply and clicks one button (approve or reject the action, send, close); the run
-carries it out, running an approved action once against the external service, and goes round
-again or ends. A customer's reply makes the waiting run plan again. Each ticket's page links to
+acknowledgement, and then the run loops in the admin console at `/admin`. When the LLM asks for
+a refund or a password reset, the run pauses inside that tool and the admin sees an approval
+card with the tool's arguments: Approve runs it once against the external service, Reject runs
+nothing, and either way the outcome is noted on the thread. The reply is its own step after
+that: the LLM drafts it from the outcome, and the admin edits it and sends it, sends and closes,
+or closes without one. A customer's reply makes the waiting run plan again at either pause. Each ticket's page links to
 the run behind it: its state, steps, history and approvals, as `GET /runs/{id}` shows them.
 There is no authentication: the customer is whatever name is in a cookie and `/admin` is open to
 anyone, because this is a local demo.
@@ -179,7 +180,7 @@ make demo-all    # all thirteen, in order, stopping at the first failure (about 
 | `demo-10` | Cron | With the `nightly` schedule's next fire moved three days back, the scheduler makes exactly one catch-up run, then schedules the next night |
 | `demo-11` | A node limit | Of two video runs the second waits in `ready` until the first leaves `transcode` |
 | `demo-12` | Version pinning | A version 1 run finishes without `verify` after version 2 is loaded; a new run gets version 2 |
-| `demo-13` | The helpdesk | Through the helpdesk's own HTTP API: a product question is answered automatically, then closed by the admin; an approved refund runs once against the external service with its turn's key, and the customer's thanks leads to Send and close; a rejected password reset is not proposed again and the ticket closes with nothing sent outside |
+| `demo-13` | The helpdesk | Through the helpdesk's own HTTP API: a product question is answered automatically, then closed by the admin; a refund pauses inside the tool, Approve runs it once against the external service, and the reply drafted from its result is sent with Send and close; a rejected password reset sends nothing outside and the reply says so; a ticket that asks for a refund outright still waits at the approval card |
 
 Some details of how they work, since they reach into the stack:
 
@@ -350,9 +351,11 @@ curl -s -X POST localhost:8000/runs/01a21f78-11ac-75fc-8e6d-b421fea817d1/approva
 ```
 
 An approve can also carry `response`, any JSON object, for the paused node to read: the helpdesk
-workflow takes the admin's decision there (`{"type": "decision", "thread", "reply", "action",
-"close"}`) or word that the customer wrote again (`{"type": "customer_replied", "thread"}`). The platform stores it with the approval, shows it under `approvals` in the run's
-detail and never looks inside; a reject ignores it.
+workflow takes the admin's tool decision there (`{"type": "tool_decision", "approve"}`), the
+reply decision (`{"type": "decision", "thread", "reply", "close"}`) or word that the customer
+wrote again (`{"type": "customer_replied", "thread"}`). The platform stores it with the
+approval, shows it under `approvals` in the run's detail and never looks inside; a reject
+ignores it.
 
 A second decision, or any action the run does not allow, is a conflict that says what the run
 allows instead (here the run had already been picked up again):
@@ -446,9 +449,10 @@ a node with its own limit runs alone in its step. A new worker pool is one entry
 
 `managers/helpdesk` is the second sample with a human in it: one run per ticket that lives until
 an admin closes the ticket. It answers a product question from a short FAQ with no admin, and
-for anything else delivers an acknowledgement at once; then, turn by turn, the LLM proposes a
-reply and at most one action (a refund or a password reset, as tool calls), the run pauses, and
-the admin's decision comes back in the approval's `response`. A customer reply resumes it too.
+for anything else delivers an acknowledgement at once; then, turn by turn, the LLM either calls a
+refund or password reset tool, and the run pauses inside that tool for the admin's approval, or
+drafts a reply, and the run pauses for the admin to send it. Each decision comes back in the
+approval's `response`. A customer reply resumes it at either pause.
 Its README has the graph and the mock's rules.
 
 To try a graph without the stack: `uv run python -m managers.ticket_triage --input ticket.json
