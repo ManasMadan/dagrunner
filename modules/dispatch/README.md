@@ -29,15 +29,22 @@ Both operations read their candidates a page at a time, oldest first, paging on
 (`created_at`, `id`) so a page full of runs that cannot move never hides the runs behind it.
 Each candidate then gets a transaction of its own: the gate, the event, the commit. No
 transaction holds more than one run's keys, so two passes cannot deadlock on the advisory locks,
-and the guarded update makes a run that moved since it was read count as not moved.
+and the guarded update makes a run that moved since it was read count as not moved. A candidate
+that raises is logged with its run ID and passed over, its transaction rolled back, so one broken
+run at the head of the line cannot hold back every run behind it.
 
 `AdmitRuns` (`services/admit_runs_service.py`) fires `admit` on each queued run that fits,
-setting the pool of its entry nodes and the entry nodes as its segment. A run blocked by its
+setting the pool of the nodes its segment starts at. Those are set before admission: the entry
+nodes when the run is created, the node it failed at when it is replayed. It reads the run again
+under its row lock before deciding the pool, since a run can be admitted, fail and be replayed
+at other nodes after the page read it. A run blocked by its
 tenant's limit is passed over. Once a limit on every tenant is found full, the runs behind it
 that the same key covers at a value no higher are passed over without a transaction; a run
 pinned to a version with a higher limit is still checked. When every workflow is done it calls
-`dispatch`. `DispatchRuns` (`services/dispatch_runs_service.py`) passes over a ready run whose
-node limit is full, fires `dispatch` on the rest, and publishes each right after its commit to
+`dispatch`. `DispatchRuns` (`services/dispatch_runs_service.py`) reads each candidate again under
+its row lock, because the state guard alone would pass a run that was dispatched, handed off and
+made `ready` again at other nodes since the page read it; the fresh copy decides the node limit
+and the queue. It passes over a ready run whose node limit is full, fires `dispatch` on the rest, and publishes each right after its commit to
 `router.queue_for(run.pool)` with the run's traceparent. A `PublishFailed` is logged and the loop
 goes on; the run stays `dispatched` and the republish job sends it again. Both return how many
 runs moved. A run whose snapshot is missing, or a ready run with no pool, is a broken row: both

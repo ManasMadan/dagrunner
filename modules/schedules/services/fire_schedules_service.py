@@ -82,6 +82,7 @@ class FireSchedules:
             schedule_name=entry.name,
             schedule_fire_at=entry.next_fire_at,
             traceparent=None,
+            segment_nodes=latest.entry_nodes,
         )
         try:
             self._creator.create(uow, new)

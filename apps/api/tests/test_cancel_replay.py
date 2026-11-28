@@ -37,7 +37,7 @@ def test_replay_is_202_for_a_failed_run_and_409_otherwise(api: TestClient, runs:
     """Only a failed run can be replayed; the answer is the run as the replay left it."""
     failed = runs.fire(runs.running(), RunEvent.FAIL, {"error": BaseError("boom", node="a")})
     response = api.post(f"/runs/{failed.id}/replay")
-    assert (response.status_code, response.json()["state"]) == (202, "ready")
+    assert (response.status_code, response.json()["state"]) == (202, "queued")
     again = api.post(f"/runs/{failed.id}/replay")
     assert again.status_code == 409
     assert again.json()["allowed_actions"] == ["cancel"]

@@ -68,11 +68,11 @@ def put(
 def test_a_new_run_starts_queued_with_its_initial_values(
     uow_factory: RunsUnitOfWorkFactory,
 ) -> None:
-    run = insert(uow_factory, new_run(traceparent="00-abc-def-01"))
+    run = insert(uow_factory, new_run(traceparent="00-abc-def-01", segment_nodes=("a",)))
     assert (run.state, run.segment, run.segment_nodes, run.node_attempts) == (
         RunState.QUEUED,
         0,
-        (),
+        ("a",),
         {},
     )
     assert (run.created_at, run.input, run.traceparent) == (T0, {"ticket": 1}, "00-abc-def-01")

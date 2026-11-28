@@ -124,6 +124,7 @@ def new_run(request: SubmitRequest, snapshot: WorkflowSnapshot, request_hash: st
         schedule_name=None,
         schedule_fire_at=None,
         traceparent=request.traceparent,
+        segment_nodes=snapshot.entry_nodes,
     )
 
 

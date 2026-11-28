@@ -42,6 +42,6 @@ RUN_MACHINE: StateMachine[RunState, RunEvent] = StateMachine(
             {_S.QUEUED, _S.READY, _S.DISPATCHED, _S.RETRY_WAIT, _S.AWAITING_APPROVAL},
             _S.CANCELLED,
         ),
-        _row(_E.REPLAY, {_S.FAILED}, _S.READY),
+        _row(_E.REPLAY, {_S.FAILED}, _S.QUEUED),
     ],
 )

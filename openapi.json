@@ -3262,7 +3262,7 @@
                       "from": [
                         "failed"
                       ],
-                      "to": "ready"
+                      "to": "queued"
                     }
                   ]
                 },

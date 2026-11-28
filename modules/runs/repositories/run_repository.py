@@ -133,7 +133,7 @@ class PostgresRunRepository:
             trigger=new.trigger,
             schedule_name=new.schedule_name,
             schedule_fire_at=new.schedule_fire_at,
-            segment_nodes=[],
+            segment_nodes=list(new.segment_nodes),
             segment=0,
             current_nodes=[],
             node_attempts={},

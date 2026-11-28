@@ -296,7 +296,7 @@ There are two machines: the run, and the worker's supervision of one segment. No
 
 | Event | From | To | Fired by | Sets |
 |---|---|---|---|---|
-| `admit` | queued | ready | `AdmitRuns`, when the workflow-level limits allow | `pool`, `segment_nodes` (the entry nodes) |
+| `admit` | queued | ready | `AdmitRuns`, when the workflow-level limits allow | `pool` (the pool of `segment_nodes`) |
 | `dispatch` | ready | dispatched | `DispatchRuns`, when the node-level limits allow | `dispatched_at` |
 | `claim` | dispatched | running | `ClaimRun` | `segment + 1`, `worker_id`, `heartbeat_at`, `started_at` on the first claim |
 | `hand_off` | running | ready | `CompleteSegment`: the graph stopped before a node that needs another pool or its own slot | `pool`, `segment_nodes` |
@@ -311,7 +311,7 @@ There are two machines: the run, and the worker's supervision of one segment. No
 | `approve` | awaiting_approval | ready | `DecideApproval` | `resume` (the decision), clears `approval_request` |
 | `reject` | awaiting_approval | rejected | `DecideApproval` | `finished_at`, clears `approval_request` |
 | `cancel` | queued, ready, dispatched, retry_wait, awaiting_approval | cancelled | `CancelRun` | `finished_at`, clears `approval_request` |
-| `replay` | failed | ready | `ReplayRun` | clears `error`, `finished_at` and the attempt counts |
+| `replay` | failed | queued | `ReplayRun` | clears `error`, `finished_at` and the attempt counts; keeps `segment_nodes` |
 
 A dead worker fires the same `schedule_retry` or `fail` as any other failure, with the error `worker_lost`.
 
@@ -356,7 +356,7 @@ Each is one class in the `services/` folder of the module that owns it, one file
 1. Resolve the workflow version: the named one, else the latest. Unknown is a 404.
 2. If an idempotency key is given, look up (tenant, key). Found with the same request hash: return that run. Found with a different hash: conflict (422). The unique index settles a race between two first submits.
 3. If the version has an input schema, check the input against it; an input that does not fit is a 422 that says where and what, and no run is created. This comes after the repeat check, so a repeat still gets its first run after a stricter version is loaded.
-4. Insert the run as `queued`. The insert is a shared helper, `create_run`, so that `FireSchedules` can create a run inside its own transaction.
+4. Insert the run as `queued`, with `segment_nodes` set to the version's entry nodes. The insert is a shared helper, `create_run`, so that `FireSchedules` can create a run inside its own transaction.
 5. After commit, call `AdmitRuns` for the workflow.
 
 **`AdmitRuns`**: for a workflow's `queued` runs, oldest first, take the advisory locks of the workflow-level limits, count the runs in progress, and fire `admit` on each run that fits. After commit, call `DispatchRuns`.
@@ -378,7 +378,7 @@ A publish that fails after the commit leaves a run `dispatched` with no message;
 
 **`CancelRun`**: a finished run is a 409. A `running` run gets `request_cancel`; any other unfinished run gets `cancel` and is done.
 
-**`ReplayRun`**: only for a `failed` run (else 409). Fires `replay`, which makes the run `ready` on the same pool with its attempt counts cleared, then calls `DispatchRuns`. The graph resumes at the failed node.
+**`ReplayRun`**: only for a `failed` run (else 409). Fires `replay`, which makes the run `queued` again with its attempt counts cleared and its `segment_nodes` kept, then calls `AdmitRuns` for the workflow. A failed run holds no run slot, so the replay waits for one under the workflow-level limits like any other run; admission keeps its `segment_nodes` and so the same pool, and the graph resumes at the failed node.
 
 **`FireSchedules`**: section 14.
 

@@ -1,5 +1,7 @@
 """Putting runs where a test needs them, only by firing events through the transitioner."""
 
+from dataclasses import replace
+
 from apps.platform import Platform
 from core.types import TenantId
 from modules.runs import Run, RunCreator, RunEvent, RunUpdate
@@ -15,18 +17,23 @@ def queue_run(
     traceparent: str | None = None,
     version: int = 1,
 ) -> Run:
-    """Create a queued run and move the clock on a second, so runs queue in the order made."""
+    """Create a queued run and move the clock on a second, so runs queue in the order made.
+
+    It starts at its version's entry nodes, as a submitted run does; a version with no snapshot
+    keeps the builder's.
+    """
     with platform.uow_factory() as uow:
-        made = RunCreator(platform.clock).create(
-            uow,
-            new_run(
-                workflow_name=workflow,
-                workflow_version=version,
-                tenant_id=TenantId(tenant),
-                input={"ran": []},
-                traceparent=traceparent,
-            ),
+        snapshot = uow.workflows.get(workflow, version)
+        new = new_run(
+            workflow_name=workflow,
+            workflow_version=version,
+            tenant_id=TenantId(tenant),
+            input={"ran": []},
+            traceparent=traceparent,
         )
+        if snapshot is not None:
+            new = replace(new, segment_nodes=snapshot.entry_nodes)
+        made = RunCreator(platform.clock).create(uow, new)
         uow.commit()
     fake_clock(platform).advance(1)
     return made

@@ -6,7 +6,7 @@ from sqlalchemy import text
 from apps.platform import Platform
 from core.errors import BaseError
 from core.types import TenantId
-from modules.runs import Finished, NodeFailed, Paused, Run, RunState, SubmitRequest
+from modules.runs import Finished, NodeFailed, Paused, Run, RunState, Stopped, SubmitRequest
 
 pytestmark = pytest.mark.integration
 
@@ -72,7 +72,7 @@ def test_a_cancel_frees_a_slot_so_the_next_queued_run_is_admitted(platform: Plat
 
 
 def test_a_replayed_run_is_dispatched_again(platform: Platform) -> None:
-    """Replay makes a failed run ready, and the platform's dispatch sends it to its pool."""
+    """Replay queues a failed run, and the platform admits and dispatches it to its pool."""
     run = submit(platform, "linear")
     claimed = platform.claim.execute(run.id, "w1", "1c0.5m")
     assert claimed is not None
@@ -81,3 +81,29 @@ def test_a_replayed_run_is_dispatched_again(platform: Platform) -> None:
     assert read(platform, run).state is RunState.FAILED
     platform.replay.execute(run.id)
     assert read(platform, run).state is RunState.DISPATCHED
+
+
+def test_a_replay_waits_for_a_run_slot_and_resumes_at_the_failed_node(platform: Platform) -> None:
+    """`limited` takes two runs at a time. A run that failed at `slot` and is replayed while
+    two others hold the slots stays queued; when one finishes, it is admitted and dispatched
+    to start at `slot` again, not at the entry node.
+    """
+    failing = submit(platform, "limited")
+    first = platform.claim.execute(failing.id, "w1", "1c0.5m")
+    assert first is not None
+    assert platform.complete.execute(failing.id, first.segment, Stopped(("slot",))) is not None
+    second = platform.claim.execute(failing.id, "w1", "1c0.5m")
+    assert second is not None
+    failed = NodeFailed("slot", BaseError("no", permanent=True))
+    assert platform.complete.execute(failing.id, second.segment, failed) is not None
+    holders = [submit(platform, "limited") for _ in range(2)]
+
+    assert platform.replay.execute(failing.id).state is RunState.QUEUED
+    platform.admit.execute()
+    assert read(platform, failing).state is RunState.QUEUED
+
+    claimed = platform.claim.execute(holders[0].id, "w2", "1c0.5m")
+    assert claimed is not None
+    platform.complete.execute(holders[0].id, claimed.segment, Finished({"ran": ["a"]}))
+    resumed = read(platform, failing)
+    assert (resumed.state, resumed.segment_nodes) == (RunState.DISPATCHED, ("slot",))

@@ -25,7 +25,7 @@ It starts in `queued`. Final states: `succeeded`, `rejected`, `cancelled`.
 | `approve` | `awaiting_approval` | `ready` |
 | `reject` | `awaiting_approval` | `rejected` |
 | `cancel` | `queued`, `ready`, `dispatched`, `retry_wait`, `awaiting_approval` | `cancelled` |
-| `replay` | `failed` | `ready` |
+| `replay` | `failed` | `queued` |
 
 ```mermaid
 stateDiagram-v2
@@ -49,7 +49,7 @@ stateDiagram-v2
     dispatched --> cancelled: cancel
     retry_wait --> cancelled: cancel
     awaiting_approval --> cancelled: cancel
-    failed --> ready: replay
+    failed --> queued: replay
     succeeded --> [*]
     rejected --> [*]
     cancelled --> [*]

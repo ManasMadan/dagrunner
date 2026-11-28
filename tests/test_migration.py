@@ -9,10 +9,18 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 
+from apps.postgres_unit_of_work import make_uow_factory
 from core.database.base_model import Base, is_ours
 from core.database.engine import create_engine_for
 from core.database.errors import DatabaseError
+from core.types import new_run_id
+from modules.runs import Run, RunEvent
+from modules.runs.runs_module import build_transitioner
+from tests.support.builders import new_run
 from tests.support.database import ALEMBIC_INI, alembic_config, schema_details, tables
+from tests.support.fakes import FakeClock
+from tests.support.registration import register_samples
+from tests.support.run_states import RunStates
 
 ROOT = Path(__file__).resolve().parents[1]
 OUR_TABLES = {
@@ -87,3 +95,34 @@ def test_downgrade_leaves_only_langgraph_and_upgrade_brings_everything_back(db_u
 def test_migrating_without_a_url_is_refused() -> None:
     with pytest.raises(DatabaseError, match=r"sqlalchemy\.url"):
         command.upgrade(Config(ALEMBIC_INI), "head")
+
+
+@pytest.mark.integration
+def test_a_run_queued_before_creation_set_its_nodes_gets_its_entry_nodes(
+    db_url: str, clock: FakeClock
+) -> None:
+    """A queued run with no segment nodes is given its version's entry nodes on upgrade; a run
+    that already has nodes, or is past `queued`, is left alone."""
+    command.downgrade(alembic_config(db_url), "0001")
+    engine = create_engine_for(db_url)
+    uow_factory = make_uow_factory(engine)
+    register_samples(uow_factory, clock)
+    runs = RunStates(uow_factory, build_transitioner(clock), clock)
+
+    def without_nodes() -> Run:
+        with uow_factory() as uow:
+            made = uow.runs.insert(
+                new_run(workflow_name="two_pools", segment_nodes=()), new_run_id(), clock.now()
+            )
+            uow.commit()
+        return made
+
+    empty, has_nodes = without_nodes(), runs.queued("two_pools")
+    cancelled = runs.fire(without_nodes(), RunEvent.CANCEL)
+    command.upgrade(alembic_config(db_url), "head")
+    assert [runs.read(run).segment_nodes for run in (empty, has_nodes, cancelled)] == [
+        ("split",),
+        ("a",),
+        (),
+    ]
+    engine.dispose()

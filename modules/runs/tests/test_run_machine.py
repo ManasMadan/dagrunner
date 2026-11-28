@@ -29,7 +29,7 @@ TABLE: list[tuple[RunEvent, set[RunState], RunState]] = [
     (E.APPROVE, {AA}, RD),
     (E.REJECT, {AA}, RJ),
     (E.CANCEL, {Q, RD, D, RW, AA}, CD),
-    (E.REPLAY, {F}, RD),
+    (E.REPLAY, {F}, Q),
 ]
 
 

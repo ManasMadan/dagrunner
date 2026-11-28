@@ -194,6 +194,7 @@ def test_a_tick_another_scheduler_already_made_is_passed_over(h: Harness) -> Non
         schedule_name="hourly",
         schedule_fire_at=at(27, 10),
         traceparent=None,
+        segment_nodes=("a",),
     )
     with h.uow_factory() as uow:
         made = uow.runs.insert(tick, new_run_id(), h.clock.now())

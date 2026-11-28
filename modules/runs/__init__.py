@@ -64,6 +64,7 @@ from modules.runs.services.complete_segment_service import CompleteSegment
 from modules.runs.services.decide_approval_service import DecideApproval
 from modules.runs.services.due_retries_job import DueRetriesJob
 from modules.runs.services.event_for import event_for
+from modules.runs.services.fired_under_lock import fired_under_lock
 from modules.runs.services.heartbeat_run_service import HeartbeatRun
 from modules.runs.services.history_listener import HistoryListener
 from modules.runs.services.replay_run_service import ReplayRun
@@ -138,5 +139,6 @@ __all__ = [
     "available_actions",
     "dump_error",
     "event_for",
+    "fired_under_lock",
     "load_error",
 ]

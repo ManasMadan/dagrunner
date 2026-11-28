@@ -29,6 +29,7 @@ NEW_RUN = NewRun(
     schedule_name=None,
     schedule_fire_at=None,
     traceparent=None,
+    segment_nodes=("a",),
 )
 
 SNAPSHOT = WorkflowSnapshot(

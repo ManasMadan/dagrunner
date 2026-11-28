@@ -41,7 +41,8 @@ It holds the run's values, the run machine, the transitioner and the operations 
   given `new_traceparent`, it gives a run that arrives without a trace a new one. `SubmitRun`
   resolves the version (the named one, else the latest; `UnknownWorkflow` or `UnknownVersion`
   otherwise), returns the first run for a repeated idempotency key with the same request and raises
-  `IdempotencyConflict` for a different one, creates the run, commits, and then calls
+  `IdempotencyConflict` for a different one, creates the run to start at the version's entry
+  nodes, commits, and then calls
   `admit(workflow_name)`. The request hash is the SHA-256 of the workflow, the version as sent and
   the input, as canonical JSON. Two first submits with one key race to the unique index; the loser
   goes again, finds the winner's run and is answered as a repeat.
@@ -73,10 +74,11 @@ It holds the run's values, the run machine, the transitioner and the operations 
   other gets `InvalidTransition`. `CancelRun` fires `request_cancel` on a `running` run, whose
   worker then confirms, and `cancel` on any other unfinished one, clearing any approval request so a
   cancelled run shows no gate left to decide. `ReplayRun` fires `replay` on a
-  `failed` run, clearing its error, `finished_at` and attempt counts and keeping its pool and next
-  nodes, so the graph resumes at the failed node. A state that does not allow the command raises
-  `InvalidTransition`, an unknown run `RunNotFound`. After the commit an approve and a replay call
-  `dispatch()` and a cancel calls `admit(workflow_name)`; a failure there is logged and passed
+  `failed` run, queueing it again and clearing its error, `finished_at` and attempt counts. It
+  keeps its next nodes, so it goes back through admission under the run limits like any run and
+  the graph resumes at the failed node. A state that does not allow the command raises
+  `InvalidTransition`, an unknown run `RunNotFound`. After the commit an approve calls
+  `dispatch()`, and a replay and a cancel call `admit(workflow_name)`; a failure there is logged and passed
   over, as in `CompleteSegment`.
 - `services/`, the due retries. `RetryDueRuns` fires `retry_due` on each `retry_wait` run whose
   `retry_at` has passed, clearing it, and then calls `dispatch()` if any moved; a failed dispatch

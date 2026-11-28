@@ -1,6 +1,6 @@
 """Dispatching ready runs under the node limits and publishing them, on Postgres and RabbitMQ."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from urllib.parse import quote
@@ -14,18 +14,10 @@ from apps.postgres_unit_of_work import PostgresUnitOfWork
 from core.broker import RunMessage
 from core.broker.rabbit_client import RabbitClient
 from core.broker.rabbit_consumer import RabbitConsumer
-from core.types import JsonObject, RunId
-from modules.dispatch import PoolRouter
+from core.types import RunId
+from modules.dispatch import DispatchRuns, PoolRouter
 from modules.dispatch.dispatch_module import build_dispatch_runs
-from modules.runs import (
-    RUN_MACHINE,
-    Run,
-    RunEvent,
-    RunState,
-    RunsUnitOfWork,
-    RunUpdate,
-    Transitioner,
-)
+from modules.runs import Run, RunEvent, RunState
 from modules.runs.repositories.run_repository import PostgresRunRepository
 from tests.support.meeting import Meeting
 from tests.support.moves import fire, queue_run, read, ready_at
@@ -34,6 +26,7 @@ from tests.support.rabbit import RabbitManagement, vhost_of
 pytestmark = pytest.mark.integration
 
 SMALL = "runs.1c0.5m"
+LARGE = "runs.2c2m"
 TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
 RECEIVE_S = 5.0
 LOG_LINE = TypeAdapter(dict[str, object])
@@ -119,39 +112,79 @@ def test_two_dispatches_at_once_do_not_pass_a_node_limit(platform: Platform) -> 
     ]
 
 
-class CancelFirst(Transitioner):
-    """A transitioner that has the run cancelled elsewhere just before it fires anything."""
+class MovedBeforeDispatch:
+    """A unit-of-work factory that runs `move` just before the first per-run transaction.
 
-    def __init__(self, platform: Platform) -> None:
-        """Fire through the platform's own transitioner, after the cancel."""
-        super().__init__(RUN_MACHINE, [], platform.clock)
+    `DispatchRuns` opens one transaction to read a page and then one per run, so the second
+    unit of work handed out is the first run's own. Moving the run in between is the race of
+    another dispatcher, a worker or a cancel acting on it after the page was read.
+    """
+
+    def __init__(self, platform: Platform, move: Callable[[], object]) -> None:
+        """Hand out the platform's units of work, running `move` once before the second."""
         self._platform = platform
+        self._move = move
+        self._handed_out = 0
 
-    def fire(
-        self,
-        uow: RunsUnitOfWork,
-        run: Run,
-        event: RunEvent,
-        update: RunUpdate | None = None,
-        *,
-        detail: JsonObject | None = None,
-        segment: int | None = None,
-    ) -> Run | None:
-        """Cancel the run in another transaction, then fire as asked."""
-        fire(self._platform, run, RunEvent.CANCEL)
-        return super().fire(uow, run, event, update, detail=detail, segment=segment)
+    def __call__(self) -> PostgresUnitOfWork:
+        """Return a fresh unit of work, after the move when it is the second one."""
+        self._handed_out += 1
+        if self._handed_out == 2:
+            self._move()
+        return self._platform.uow_factory()
+
+
+def dispatch_with(platform: Platform, factory: MovedBeforeDispatch) -> DispatchRuns:
+    """`DispatchRuns` on the platform, reading and writing through `factory`."""
+    return build_dispatch_runs(
+        factory, platform.transitioner, platform.producer, PoolRouter(), platform.clock
+    )
 
 
 def test_a_run_that_moved_after_it_was_read_is_not_published(platform: Platform) -> None:
     """A run cancelled between the page read and its dispatch is neither counted nor sent."""
     run = queue_run(platform, "linear")
     fire(platform, run, RunEvent.ADMIT, {"pool": "1c0.5m", "segment_nodes": ("a",)})
-    dispatch = build_dispatch_runs(
-        platform.uow_factory, CancelFirst(platform), platform.producer, PoolRouter(), platform.clock
-    )
-    assert dispatch.execute() == 0
+    moved = MovedBeforeDispatch(platform, lambda: fire(platform, run, RunEvent.CANCEL))
+    assert dispatch_with(platform, moved).execute() == 0
     assert read(platform, run).state == RunState.CANCELLED
     assert platform.producer.depth(SMALL) == 0
+
+
+def test_a_run_ready_again_elsewhere_goes_to_its_new_pool(platform: Platform) -> None:
+    """A run read ready on the small pool, then sent and handed off to `heavy` meanwhile, is
+    dispatched as it is now: to the large pool's queue, not the one the page read.
+    """
+    run = queue_run(platform, "two_pools")
+    fire(platform, run, RunEvent.ADMIT, {"pool": "1c0.5m", "segment_nodes": ("a",)})
+
+    def elsewhere() -> None:
+        fire(platform, run, RunEvent.DISPATCH)
+        claimed = fire(platform, run, RunEvent.CLAIM, {"segment": run.segment + 1})
+        fire(platform, claimed, RunEvent.HAND_OFF, {"pool": "2c2m", "segment_nodes": ("heavy",)})
+
+    assert dispatch_with(platform, MovedBeforeDispatch(platform, elsewhere)).execute() == 1
+    dispatched = read(platform, run)
+    assert (dispatched.state, dispatched.pool) == (RunState.DISPATCHED, "2c2m")
+    assert (platform.producer.depth(SMALL), platform.producer.depth(LARGE)) == (0, 1)
+
+
+def test_a_run_ready_again_at_a_limited_node_is_checked_against_that_node(
+    platform: Platform,
+) -> None:
+    """A run read ready at `a`, then handed off to the full `slot` meanwhile, waits for `slot`."""
+    holder = ready_at(platform, queue_run(platform, "limited"), "slot", "1c0.5m")
+    fire(platform, holder, RunEvent.DISPATCH)
+    run = queue_run(platform, "limited")
+    fire(platform, run, RunEvent.ADMIT, {"pool": "1c0.5m", "segment_nodes": ("a",)})
+
+    def elsewhere() -> None:
+        fire(platform, run, RunEvent.DISPATCH)
+        claimed = fire(platform, run, RunEvent.CLAIM, {"segment": run.segment + 1})
+        fire(platform, claimed, RunEvent.HAND_OFF, {"pool": "1c0.5m", "segment_nodes": ("slot",)})
+
+    assert dispatch_with(platform, MovedBeforeDispatch(platform, elsewhere)).execute() == 0
+    assert read(platform, run).state == RunState.READY
 
 
 def test_a_failed_publish_leaves_the_run_dispatched(
@@ -198,3 +231,21 @@ def test_a_ready_run_whose_version_is_not_registered_is_left_ready(platform: Pla
     )
     assert platform.dispatch.execute() == 0
     assert read(platform, stray).state == RunState.READY
+
+
+def test_a_run_that_raises_does_not_stop_the_runs_behind_it(platform: Platform) -> None:
+    """A ready run at a node its version does not have raises on every pass; it is logged,
+    its transaction rolls back, and the run behind it is still dispatched.
+    """
+    broken = ready_at(platform, queue_run(platform, "linear"), "ghost", "1c0.5m")
+    behind = fire(
+        platform,
+        queue_run(platform, "linear"),
+        RunEvent.ADMIT,
+        {"pool": "1c0.5m", "segment_nodes": ("a",)},
+    )
+    assert platform.dispatch.execute() == 1
+    assert [read(platform, run).state for run in (broken, behind)] == [
+        RunState.READY,
+        RunState.DISPATCHED,
+    ]

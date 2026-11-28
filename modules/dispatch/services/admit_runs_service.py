@@ -5,9 +5,12 @@ from datetime import datetime
 
 from core.logging import setup_logger
 from core.types import RunId
-from modules.dispatch.protocols.dispatch_unit_of_work_protocol import DispatchUnitOfWorkFactory
+from modules.dispatch.protocols.dispatch_unit_of_work_protocol import (
+    DispatchUnitOfWork,
+    DispatchUnitOfWorkFactory,
+)
 from modules.dispatch.services.limit_gate import LimitGate
-from modules.runs import Run, RunEvent, RunUpdate, Transitioner
+from modules.runs import Run, RunEvent, RunState, RunUpdate, Transitioner, fired_under_lock
 from modules.workflows import WorkflowSnapshot, pool_for_step
 
 logger = setup_logger(__name__)
@@ -67,7 +70,7 @@ class AdmitRuns:
         after: tuple[datetime, RunId] | None = None
         while True:
             page = self._page(workflow_name, after)
-            moved += sum(self._consider(run, snapshot, full) for run, snapshot in page)
+            moved += sum(self._contained(run, snapshot, full) for run, snapshot in page)
             if len(page) < self._batch:
                 return moved
             last, _ = page[-1]
@@ -80,6 +83,18 @@ class AdmitRuns:
             return [
                 (run, uow.workflows.get(run.workflow_name, run.workflow_version)) for run in runs
             ]
+
+    def _contained(self, run: Run, snapshot: WorkflowSnapshot | None, full: dict[str, int]) -> int:
+        """Consider one run, logging and passing over one that raises.
+
+        Runs go oldest first, so a run that raises on every pass would otherwise stop every
+        run behind it from ever being admitted. Its transaction has already rolled back.
+        """
+        try:
+            return self._consider(run, snapshot, full)
+        except Exception:
+            logger.exception("admit_run_failed", run_id=str(run.id))
+            return 0
 
     def _consider(self, run: Run, snapshot: WorkflowSnapshot | None, full: dict[str, int]) -> int:
         """Admit one run if it fits; return 1 when it moved, else 0.
@@ -99,15 +114,23 @@ class AdmitRuns:
         with self._uow_factory() as uow:
             blocked = self._gate.blocked_by(uow, run, snapshot)
             if blocked is None:
-                entry = snapshot.entry_nodes
-                update: RunUpdate = {
-                    "pool": pool_for_step(snapshot, entry),
-                    "segment_nodes": entry,
-                }
-                # The guarded update finds nothing if the run left `queued` since it was read.
-                admitted = self._transitioner.fire(uow, run, RunEvent.ADMIT, update)
-                uow.commit()
-                return int(admitted is not None)
+                return self._admit_locked(uow, run, snapshot)
         if blocked.tenant_id is None:
             full[blocked.key] = blocked.limit
         return 0
+
+    def _admit_locked(self, uow: DispatchUnitOfWork, run: Run, snapshot: WorkflowSnapshot) -> int:
+        """Fire `admit` on the run as it is now, under its row lock; return 1 when it moved.
+
+        The page's copy may be stale: the run can have been admitted, failed and replayed since,
+        and be queued again at other nodes. The pool is decided from the nodes the run starts at,
+        so I read it again rather than trust the copy. The run already knows those nodes: the
+        entry nodes for a new run, the node it failed at for a replayed one.
+        """
+        fresh = uow.runs.get(run.id, for_update=True)
+        if fresh is None or fresh.state is not RunState.QUEUED:
+            return 0
+        update: RunUpdate = {"pool": pool_for_step(snapshot, fresh.segment_nodes)}
+        fired_under_lock(self._transitioner.fire(uow, fresh, RunEvent.ADMIT, update), run.id)
+        uow.commit()
+        return 1

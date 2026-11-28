@@ -32,7 +32,7 @@ trying to make RabbitMQ deliver exactly once.
 - **A message carries only the run ID.** Postgres holds everything else, so a message can never
   carry data that has gone stale while it sat in the queue.
 - **Publishing comes after the commit.** Whoever makes a run ready (`AdmitRuns`, `DispatchRuns`,
-  `CompleteSegment`, `DecideApproval`, `ReplayRun`) commits the `dispatch` event first and
+  `CompleteSegment`, `DecideApproval`, and `ReplayRun` through admission) commits the `dispatch` event first and
   publishes with publisher confirms afterwards. Publishing inside the transaction would let a
   worker receive a run whose state is not committed yet.
 - **Lost wake-ups are covered by the scheduler.** If a process dies after committing an outcome
@@ -143,7 +143,8 @@ There are two separate guarantees, and one window I cannot close.
 - A failed run is listed by `GET /failed-runs`, which reads Postgres, not the broker's
   `runs.dead` queue. `POST /runs/{id}/replay` resumes it
   at the failed node with its checkpoints intact, since replay exists to continue after something
-  outside the run was fixed.
+  outside the run was fixed. It goes back to `queued` and through admission, so a burst of replays
+  waits under the workflow's run limits instead of pushing past them.
 - The stored error includes its traceback, and `GET /runs/{id}` returns it. I did that on purpose:
   the person debugging a failed run is the person calling this API, and there is no auth layer
   whose callers it would need hiding from.

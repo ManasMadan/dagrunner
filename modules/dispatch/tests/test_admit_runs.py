@@ -1,6 +1,6 @@
 """Admitting queued runs under the workflow limits, against a real Postgres."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
@@ -9,16 +9,19 @@ from sqlalchemy.orm import Session
 
 from apps.platform import Platform
 from apps.postgres_unit_of_work import PostgresUnitOfWork
+from core.errors import BaseError
 from core.types import RunId
 from modules.dispatch import AdmitRuns
 from modules.dispatch.dispatch_module import build_admit_runs
+from modules.dispatch.dto.limit_demand_dto import LimitDemand
+from modules.dispatch.services.limit_gate import LimitGate
 from modules.graph.services.shape_of import shape_of
-from modules.runs import Run, RunState
+from modules.runs import Run, RunEvent, RunState
 from modules.runs.repositories.run_repository import PostgresRunRepository
-from modules.workflows import RegisterWorkflows
+from modules.workflows import RegisterWorkflows, WorkflowSnapshot
 from modules.workflows.workflows_module import build_register_workflows
 from tests.support.meeting import Meeting
-from tests.support.moves import queue_run, read
+from tests.support.moves import fire, queue_run, read
 from tests.support.registration import DEFAULTS, POOLS, WORKFLOWS
 
 pytestmark = pytest.mark.integration
@@ -214,3 +217,88 @@ def test_a_run_whose_version_is_not_registered_is_left_queued(
     behind = queue_run(platform, "linear")
     assert admit.execute("linear") == 1
     assert states(platform, [stray, behind]) == [RunState.QUEUED, RunState.READY]
+
+
+class BrokenFor:
+    """A limit rule that raises for one run, as a broken row would, and puts no limit on others."""
+
+    def __init__(self, broken: Run) -> None:
+        """Raise for `broken`."""
+        self._broken = broken.id
+
+    def demand(self, run: Run, snapshot: WorkflowSnapshot) -> LimitDemand | None:
+        """Raise for the broken run; no limit for any other."""
+        if run.id == self._broken:
+            raise BaseError("this run cannot be checked")
+        return None
+
+
+def test_a_run_that_raises_does_not_stop_the_runs_behind_it(
+    platform: Platform, dispatches: Dispatches
+) -> None:
+    """The oldest queued run raises on every pass; it is logged and the run behind it goes."""
+    broken, behind = queue_run(platform, "linear"), queue_run(platform, "linear")
+    admit = AdmitRuns(
+        platform.uow_factory, platform.transitioner, LimitGate([BrokenFor(broken)]), dispatches
+    )
+    assert admit.execute("linear") == 1
+    assert states(platform, [broken, behind]) == [RunState.QUEUED, RunState.READY]
+    assert dispatches.calls == [1]
+
+
+class MovedBeforeAdmit:
+    """A unit-of-work factory that runs `move` just before the first per-run transaction.
+
+    Admitting one named workflow opens one transaction to read a page and then one per run, so
+    the second unit of work handed out is the first run's own.
+    """
+
+    def __init__(self, platform: Platform, move: Callable[[], object]) -> None:
+        """Hand out the platform's units of work, running `move` once before the second."""
+        self._platform = platform
+        self._move = move
+        self._handed_out = 0
+
+    def __call__(self) -> PostgresUnitOfWork:
+        """Return a fresh unit of work, after the move when it is the second one."""
+        self._handed_out += 1
+        if self._handed_out == 2:
+            self._move()
+        return self._platform.uow_factory()
+
+
+def test_a_run_that_left_queued_after_it_was_read_is_not_admitted(platform: Platform) -> None:
+    """A run cancelled between the page read and its admission is neither counted nor moved."""
+    run = queue_run(platform, "linear")
+    moved = MovedBeforeAdmit(platform, lambda: fire(platform, run, RunEvent.CANCEL))
+    admit = build_admit_runs(moved, platform.transitioner, lambda: None)
+    assert admit.execute("linear") == 0
+    assert read(platform, run).state is RunState.CANCELLED
+
+
+def test_a_run_replayed_meanwhile_is_admitted_at_its_new_nodes(platform: Platform) -> None:
+    """A run read queued at its entry node, then sent on, failed at `heavy` and replayed in the
+    meantime, is admitted to the large pool that runs `heavy`, not the entry node's pool.
+    """
+    run = queue_run(platform, "two_pools")
+
+    def elsewhere() -> None:
+        fire(platform, run, RunEvent.ADMIT, {"pool": "1c0.5m"})
+        fire(platform, run, RunEvent.DISPATCH)
+        claimed = fire(platform, run, RunEvent.CLAIM, {"segment": run.segment + 1})
+        fire(platform, claimed, RunEvent.HAND_OFF, {"pool": "2c2m", "segment_nodes": ("heavy",)})
+        fire(platform, run, RunEvent.DISPATCH)
+        again = fire(platform, run, RunEvent.CLAIM, {"segment": claimed.segment + 1})
+        fire(platform, again, RunEvent.FAIL)
+        fire(platform, run, RunEvent.REPLAY)
+
+    admit = build_admit_runs(
+        MovedBeforeAdmit(platform, elsewhere), platform.transitioner, lambda: None
+    )
+    assert admit.execute("two_pools") == 1
+    admitted = read(platform, run)
+    assert (admitted.state, admitted.pool, admitted.segment_nodes) == (
+        RunState.READY,
+        "2c2m",
+        ("heavy",),
+    )

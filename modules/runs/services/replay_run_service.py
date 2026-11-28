@@ -14,25 +14,29 @@ from modules.runs.services.transitioner import Transitioner
 
 logger = setup_logger(__name__)
 
-# A replay starts the run's attempts afresh (spec section 6, point 8). The pool and the nodes
-# the next segment starts at stay as they were, so the graph resumes at the failed node from
-# its checkpoint (point 13).
+# A replay starts the run's attempts afresh (spec section 6, point 8). The nodes the next
+# segment starts at stay as they were, so admission leaves them alone and the graph resumes at
+# the failed node from its checkpoint (point 13).
 REPLAY_CLEARS: RunUpdate = {"error": None, "finished_at": None, "node_attempts": {}}
 
 
 class ReplayRun:
-    """Fires `replay` on a failed run, making it ready again (spec section 11)."""
+    """Fires `replay` on a failed run, queueing it again (spec section 11).
+
+    A failed run holds no run slot, so a replay goes back through admission like any other run
+    and waits in `queued` while its workflow or tenant is at its run limit.
+    """
 
     def __init__(
         self,
         uow_factory: RunsUnitOfWorkFactory,
         transitioner: Transitioner,
-        dispatch: Callable[..., object],
+        admit: Callable[[str], object],
     ) -> None:
-        """Keep the collaborators and the dispatch call (`DispatchRuns`)."""
+        """Keep the collaborators and the admit call (`AdmitRuns`)."""
         self._uow_factory = uow_factory
         self._transitioner = transitioner
-        self._dispatch = dispatch
+        self._admit = admit
 
     def execute(self, run_id: RunId) -> Run:
         """Replay the run and return it as it now is.
@@ -47,9 +51,9 @@ class ReplayRun:
             moved = self._transitioner.fire(uow, run, RunEvent.REPLAY, REPLAY_CLEARS)
             replayed = fired_under_lock(moved, run_id)
             uow.commit()
-        # A lost dispatch is made good by the scheduler's backup job (spec section 15).
+        # A lost admission is made good by the scheduler's backup job (spec section 15).
         try:
-            self._dispatch()
+            self._admit(replayed.workflow_name)
         except Exception:
-            logger.exception("dispatch_after_replay_failed", run_id=str(run_id))
+            logger.exception("admit_after_replay_failed", run_id=str(run_id))
         return replayed
