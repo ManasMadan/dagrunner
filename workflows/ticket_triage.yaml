@@ -5,6 +5,8 @@ concurrency:
   max_runs: 20
   per_tenant:
     max_runs: 5
+    # One tenant with a bigger share, to show that limits can be raised per tenant. A tenant
+    # is always an ID, never a name.
     overrides:
       7f3c1e0a: 15
 defaults:

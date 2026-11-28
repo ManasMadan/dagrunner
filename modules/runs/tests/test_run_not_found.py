@@ -1,4 +1,4 @@
-"""The runs module's errors that no operation of this task raises yet."""
+"""`RunNotFound` and the runs module's base error, checked on their own."""
 
 import uuid
 

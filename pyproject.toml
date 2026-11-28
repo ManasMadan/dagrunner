@@ -138,7 +138,7 @@ extend_exclude = ["\\.claude/hooks"]
 [tool.deptry.per_rule_ignores]
 # Tests sit next to the code, so deptry cannot tell them apart; these dev tools are only
 # imported from tests and conftest.py. Excluding the tests instead would hide which
-# dependencies they need, and in this commit only tests import LangGraph at all.
+# dependencies they need.
 DEP004 = ["pytest", "testcontainers"]
 
 [tool.pytest.ini_options]

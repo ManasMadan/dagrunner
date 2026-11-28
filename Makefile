@@ -1,7 +1,7 @@
 # Every command for working on this repo. Each one runs through uv, so nothing needs to
 # be installed globally except uv, git and Docker.
 
-# The shell scripts and Dockerfiles that exist so far; their linters skip what is absent.
+# The shell scripts and Dockerfiles the linters check.
 SHELL_SCRIPTS := .githooks/pre-commit .githooks/commit-msg $(shell find scripts -name '*.sh' 2>/dev/null)
 DOCKERFILES := $(wildcard docker/Dockerfile .devcontainer/Dockerfile)
 
