@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workflow Graphs</title>
+<style>
+:root{--bg:#f6f7f9;--panel:#fff;--ink:#1c2128;--muted:#646d78;--line:#e2e5ea;--a:#2f5bea;--b:#b26b00;--warn-bg:#fdf2dc}
+@media (prefers-color-scheme:dark){:root{--bg:#111418;--panel:#1a1e24;--ink:#e6e9ee;--muted:#9aa3ae;--line:#2c323a;--a:#8aa4ff;--b:#f0b54a;--warn-bg:#33270f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:20px 24px 8px;max-width:1300px;margin:0 auto}
+h1{margin:0 0 4px;font-size:20px}
+.sub{color:var(--muted)}
+main{max-width:1300px;margin:0 auto;padding:12px 24px 40px;display:grid;gap:20px}
+.wf{background:var(--panel);border:1px solid var(--line);border-radius:12px;display:grid;grid-template-columns:minmax(300px,1fr) minmax(280px,420px)}
+@media (max-width:900px){.wf{grid-template-columns:1fr}}
+.wf .g{padding:16px;border-right:1px solid var(--line);display:flex;justify-content:center;align-items:flex-start;overflow:auto}
+.wf .d{padding:16px 18px}
+.wf h2{margin:0 0 2px;font-size:16px}
+.tag{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--line);color:var(--muted);margin-left:6px;vertical-align:middle}
+.tag.plan{background:var(--warn-bg);color:var(--b)}
+table{border-collapse:collapse;width:100%;font-size:13px;margin-top:10px}
+th,td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:500}
+code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:5px;border:1px solid var(--line)}
+p{margin:8px 0}
+.mermaid{min-width:260px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Workflow graphs</h1>
+  <div class="sub">The LangGraph graph behind each workflow. Solid arrows always run; dotted arrows are conditional edges, where a function picks the next node. Node colour is the worker pool it runs on. A run hands off to a new segment (and can change pool) only where the pool changes or after an approval.</div>
+  <div class="legend">
+    <span><span class="sw" style="background:#dfe7ff"></span>pool <code>1c0.5m</code> (1 CPU, 512 Mi)</span>
+    <span><span class="sw" style="background:#ffe7c2"></span>pool <code>2c2m</code> (2 CPU, 2 Gi)</span>
+    <span><span class="sw" style="background:#fff6d6;border-style:dashed"></span>pauses for a human (<code>request_approval</code>)</span>
+    <span><span class="sw" style="background:#e3f6ea"></span>delivers to an outside service (idempotency key)</span>
+  </div>
+</header>
+<main>
+
+<section class="wf">
+  <div class="g"><pre class="mermaid">
+flowchart TD
+  S([start]) --> classify
+  classify[classify<br/><small>LLM: category + severity</small>] --> draft[draft<br/><small>LLM: reply</small>]
+  draft -. "severity = high" .-> approval{{approval<br/><small>waits for a human</small>}}
+  draft -. "severity = low" .-> send
+  approval -- approve --> send[send<br/><small>POST /deliveries</small>]
+  approval -. reject .-> R([run rejected])
+  send --> E([end])
+  classDef p1 fill:#dfe7ff,stroke:#7d95e0,color:#1c2128
+  classDef human fill:#fff6d6,stroke:#c79a2b,stroke-dasharray:4 3,color:#1c2128
+  classDef out fill:#e3f6ea,stroke:#4fa676,color:#1c2128
+  classDef term fill:transparent,stroke:#999
+  class classify,draft p1
+  class approval human
+  class send out
+  class S,E,R term
+  </pre></div>
+  <div class="d">
+    <h2><code>ticket_triage</code> v1 <span class="tag">built</span></h2>
+    <p>Classify a ticket, draft a reply, stop for approval only when the severity is high, then send. So a "Refund / Charged twice" ticket never waits: it is classed billing, low.</p>
+    <table>
+      <tr><th>Node</th><th>Pool</th><th>Notes</th></tr>
+      <tr><td><code>classify</code></td><td>1c0.5m</td><td>Structured output, one retry with the error shown to the model.</td></tr>
+      <tr><td><code>draft</code></td><td>1c0.5m</td><td>LLM call inside a <code>@task</code>, so a re-run reuses it.</td></tr>
+      <tr><td><code>approval</code></td><td>1c0.5m</td><td>Run goes to <code>awaiting_approval</code>; reject ends the run as <code>rejected</code>.</td></tr>
+      <tr><td><code>send</code></td><td>1c0.5m</td><td>5 attempts; at most 4 at once (2 per tenant). Key <code>&lt;run&gt;:send</code>.</td></tr>
+    </table>
+    <p class="sub">Defaults: 120 s timeout, 3 attempts with backoff 1 s × 2 up to 60 s. 20 runs at once, 5 per tenant.</p>
+  </div>
+</section>
+
+<section class="wf">
+  <div class="g"><pre class="mermaid">
+flowchart TD
+  S([start]) --> split[split<br/><small>plan N chunks</small>]
+  split --> transcode
+  subgraph transcode [transcode]
+    direction LR
+    e1[encode 1]:::task --> e2[encode 2]:::task --> e3[…]:::task --> en[encode N]:::task
+  end
+  transcode --> publish[publish<br/><small>summary</small>]
+  publish --> E([end])
+  classDef p1 fill:#dfe7ff,stroke:#7d95e0,color:#1c2128
+  classDef task fill:#ffe7c2,stroke:#d19a4a,color:#1c2128
+  classDef term fill:transparent,stroke:#999
+  class split,publish p1
+  class S,E term
+  style transcode fill:#fff3e0,stroke:#d19a4a,color:#1c2128
+  </pre></div>
+  <div class="d">
+    <h2><code>video_transcode</code> v1 <span class="tag">built</span></h2>
+    <p>Split a video, encode the chunks on the bigger pool, publish a summary. The pool changes twice, so a run has three segments: <code>split</code> on 1c0.5m, <code>transcode</code> on 2c2m, <code>publish</code> back on 1c0.5m.</p>
+    <table>
+      <tr><th>Node</th><th>Pool</th><th>Notes</th></tr>
+      <tr><td><code>split</code></td><td>1c0.5m</td><td>Decides the chunk IDs.</td></tr>
+      <tr><td><code>transcode</code></td><td>2c2m</td><td>Each chunk is a <code>@task</code>, so a crash mid-node resumes from the last saved chunk (demo 08). 10 min timeout, 1 at a time, reports progress.</td></tr>
+      <tr><td><code>publish</code></td><td>1c0.5m</td><td>Writes the summary.</td></tr>
+    </table>
+    <p class="sub">Also runs on a schedule: <code>demo-every-minute</code> (cron <code>* * * * *</code>, tenant <code>demo</code>).</p>
+  </div>
+</section>
+
+<section class="wf">
+  <div class="g"><pre class="mermaid">
+flowchart TD
+  S([start]) --> classify[classify<br/><small>LLM: category + severity</small>]
+  classify -. "category = platform" .-> answer[answer<br/><small>LLM + FAQ</small>]
+  classify -. "anything else" .-> ack[acknowledge<br/><small>LLM receipt, sent now</small>]
+  answer --> send1[send<br/><small>resolution = answered</small>]
+  ack --> draft[draft<br/><small>LLM: reply</small>]
+  draft --> review{{review<br/><small>admin edits + picks outcome</small>}}
+  review -- "send and close / keep open" --> send2[send<br/><small>resolution from admin</small>]
+  review -. reject .-> R([run rejected])
+  send1 --> E([end])
+  send2 --> E
+  classDef p1 fill:#dfe7ff,stroke:#7d95e0,color:#1c2128
+  classDef human fill:#fff6d6,stroke:#c79a2b,stroke-dasharray:4 3,color:#1c2128
+  classDef out fill:#e3f6ea,stroke:#4fa676,color:#1c2128
+  classDef term fill:transparent,stroke:#999
+  class classify,answer,draft p1
+  class review human
+  class ack,send1,send2 out
+  class S,E,R term
+  </pre></div>
+  <div class="d">
+    <h2><code>helpdesk</code> v1 <span class="tag plan">planned</span></h2>
+    <p>The workflow behind the helpdesk demo (see the PRD and the clickable mock). Product questions are answered straight away; everything else gets an instant receipt, then waits for an admin, every time, not only for high severity.</p>
+    <table>
+      <tr><th>Node</th><th>Pool</th><th>Notes</th></tr>
+      <tr><td><code>classify</code></td><td>1c0.5m</td><td>Same as triage, plus a <code>platform</code> category.</td></tr>
+      <tr><td><code>answer</code></td><td>1c0.5m</td><td>Answers from the FAQ in the prompt.</td></tr>
+      <tr><td><code>acknowledge</code></td><td>1c0.5m</td><td>Posts the receipt to the thread, key <code>&lt;run&gt;:acknowledge</code>.</td></tr>
+      <tr><td><code>draft</code></td><td>1c0.5m</td><td>Drafts the reply for the admin.</td></tr>
+      <tr><td><code>review</code></td><td>1c0.5m</td><td>Approval carries the edited reply and outcome in the new optional <code>response</code> field.</td></tr>
+      <tr><td><code>send</code></td><td>1c0.5m</td><td>Posts the reply to the thread, key <code>&lt;run&gt;:send</code>; a crash and retry still gives one reply.</td></tr>
+    </table>
+    <p class="sub">Drawn as one <code>send</code> node in code; shown twice here so the two paths read clearly.</p>
+  </div>
+</section>
+
+</main>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+<script>
+  const dark = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
+  mermaid.initialize({startOnLoad:true, theme: dark ? "dark" : "default", flowchart:{curve:"basis", htmlLabels:true}, securityLevel:"strict"});
+</script>
+</body>
+</html>

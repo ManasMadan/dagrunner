@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Helpdesk Demo</title>
+<style>
+:root{
+  --bg:#f6f7f9;--panel:#fff;--ink:#1c2128;--muted:#646d78;--line:#e2e5ea;
+  --accent:#2f5bea;--accent-ink:#fff;--soft:#eef2fd;
+  --ok:#1a7f4b;--ok-bg:#e5f5ec;--warn:#9a6200;--warn-bg:#fdf2dc;
+  --bad:#b42318;--bad-bg:#fde8e6;--info:#2f5bea;--info-bg:#e8eefd;--grey-bg:#eef0f3;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#111418;--panel:#1a1e24;--ink:#e6e9ee;--muted:#9aa3ae;--line:#2c323a;
+  --accent:#6b8cff;--accent-ink:#0b1020;--soft:#1f2740;
+  --ok:#5fd394;--ok-bg:#16301f;--warn:#f0b54a;--warn-bg:#33270f;
+  --bad:#ff8a80;--bad-bg:#3a1a18;--info:#8aa4ff;--info-bg:#1c2540;--grey-bg:#252a31;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;align-items:center;gap:16px;padding:12px 20px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+header h1{font-size:16px;margin:0}
+header .sub{color:var(--muted);font-size:12px}
+.spacer{flex:1}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:6px 12px;color:var(--ink);cursor:pointer;font:inherit}
+.seg button.on{background:var(--accent);color:var(--accent-ink)}
+button,.btn{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:7px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button.danger{color:var(--bad);border-color:var(--bad)}
+button:disabled{opacity:.5;cursor:not-allowed}
+input,textarea,select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
+textarea{resize:vertical;min-height:80px}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+main{display:grid;gap:16px;padding:16px 20px;max-width:1500px;margin:0 auto}
+main.both{grid-template-columns:1fr 1fr}
+@media (max-width:1000px){main.both{grid-template-columns:1fr}}
+.pane{background:var(--panel);border:1px solid var(--line);border-radius:12px;min-width:0;display:flex;flex-direction:column}
+.pane>.ph{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.pane>.ph h2{margin:0;font-size:15px}
+.tag{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--grey-bg);color:var(--muted)}
+.body{padding:16px;display:grid;gap:16px}
+.card{border:1px solid var(--line);border-radius:10px;padding:14px}
+.card h3{margin:0 0 8px;font-size:14px}
+.list{display:grid}
+.row{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:10px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+.row:hover{background:var(--soft)}
+.row.sel{background:var(--soft)}
+.row .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .m{color:var(--muted);font-size:12px}
+.pill{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap;justify-self:end}
+.s-received{background:var(--info-bg);color:var(--info)}
+.s-awaiting_review{background:var(--warn-bg);color:var(--warn)}
+.s-answered{background:var(--ok-bg);color:var(--ok)}
+.s-open{background:var(--info-bg);color:var(--info)}
+.s-closed{background:var(--grey-bg);color:var(--muted)}
+.s-failed{background:var(--bad-bg);color:var(--bad)}
+.tabs{display:flex;gap:4px;flex-wrap:wrap}
+.tabs button{border-radius:999px;padding:4px 12px;font-size:13px}
+.tabs button.on{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.tabs .n{opacity:.7;margin-left:4px}
+.split{display:grid;grid-template-columns:minmax(220px,320px) 1fr;gap:0;min-height:520px}
+.split>.l{border-right:1px solid var(--line);overflow:auto;max-height:75vh}
+.split>.r{padding:16px;overflow:auto;max-height:75vh;display:grid;gap:14px;align-content:start}
+@media (max-width:700px){.split{grid-template-columns:1fr}.split>.l{border-right:0;border-bottom:1px solid var(--line);max-height:260px}}
+.thread{display:grid;gap:10px}
+.msg{border-radius:10px;padding:10px 12px;border:1px solid var(--line);max-width:92%}
+.msg .who{font-size:12px;color:var(--muted);margin-bottom:4px;display:flex;gap:8px}
+.msg.customer{background:var(--panel)}
+.msg.assistant{background:var(--soft);justify-self:end}
+.msg.admin{background:var(--ok-bg);justify-self:end}
+.msg.system{background:transparent;border-style:dashed;color:var(--muted);font-size:12px;justify-self:center}
+.msg p{margin:0;white-space:pre-wrap}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.empty{color:var(--muted);padding:24px;text-align:center}
+.steps{display:grid;gap:6px;font-size:13px}
+.step{display:grid;grid-template-columns:110px 1fr auto;gap:8px;align-items:center}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:6px;background:var(--muted)}
+.dot.ok{background:var(--ok)}.dot.run{background:var(--info);animation:p 1s infinite}.dot.bad{background:var(--bad)}.dot.wait{background:var(--warn)}
+@keyframes p{50%{opacity:.3}}
+.hist{font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);max-height:220px;overflow:auto;background:var(--bg);border-radius:8px;padding:8px 10px}
+details summary{cursor:pointer;color:var(--accent);font-size:13px}
+.note{font-size:12px;color:var(--muted)}
+.toggle{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.toggle input{width:auto}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--panel);padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+.samples{display:flex;gap:6px;flex-wrap:wrap}
+.samples button{font-size:12px;padding:3px 8px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Helpdesk demo</h1>
+    <div class="sub">Clickable mock. The workflow runs in the browser and follows the planned <code>helpdesk</code> workflow on dagrunner.</div>
+  </div>
+  <div class="spacer"></div>
+  <div class="seg" id="viewSeg">
+    <button data-v="customer">Customer</button>
+    <button data-v="admin">Admin</button>
+    <button data-v="both">Side by side</button>
+  </div>
+  <label class="toggle" title="The worker dies just after the reply is delivered, so send runs twice. The idempotency key stops a second reply."><input type="checkbox" id="crashToggle"> Crash a worker during send</label>
+  <button id="resetBtn">Reset demo</button>
+</header>
+<main id="main"></main>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+/* ---------- knowledge used by the mock LLM ---------- */
+const FAQ = [
+  {k:["export","download","csv"], q:"How do I export my data?", a:"Go to Settings → Data → Export. Choose CSV or JSON, and we'll email you a download link within a few minutes. Exports include every project you own."},
+  {k:["password","reset","forgot"], q:"How do I reset my password?", a:"On the sign-in page, choose “Forgot password” and enter your email. The reset link is valid for 30 minutes. If you use single sign-on, reset it with your identity provider instead."},
+  {k:["invite","teammate","team","seat","member"], q:"How do I invite teammates?", a:"Open Settings → Team → Invite, add their emails and pick a role (Viewer, Editor or Admin). Invitations expire after 7 days, and you can resend them from the same page."},
+  {k:["price","pricing","plan","upgrade","cost"], q:"What plans do you offer?", a:"There are three plans: Free (3 projects), Pro ($12 per user per month, unlimited projects) and Business ($29 per user per month, adds SSO and audit logs). You can switch plans any time from Settings → Billing, and changes are prorated."},
+  {k:["api","key","token","integration"], q:"Where do I get an API key?", a:"Go to Settings → Developer → API keys and choose “New key”. A key is shown once, so copy it somewhere safe. Keys inherit the permissions of the person who created them."},
+  {k:["delete","close my account","remove account"], q:"How do I delete my account?", a:"Settings → Account → Delete account. We keep your data for 14 days in case you change your mind, then remove it permanently."},
+];
+const QUESTION_STARTS = ["how ","how do","how can","where ","can i","does ","do you","what ","is there","which "];
+const CATEGORY_WORDS = [
+  ["security",["breach","phishing","hacked","leak"]],
+  ["billing",["invoice","refund","charge","charged","payment"]],
+  ["account",["login","locked","2fa","sign in","signin"]],
+  ["technical",["error","crash","bug","broken","outage","down","slow","500"]],
+];
+const HIGH = ["outage","down","breach","hacked","data loss","lost data","leak"];
+const DRAFTS = {
+  billing:"Thanks for writing in about billing. I have passed this to our billing team, who will put it right and reply within one working day.",
+  security:"Thank you for telling us. Our security team is treating this as urgent and will contact you shortly. Please don't share your password with anyone in the meantime.",
+  account:"Sorry you're having trouble getting into your account. I've asked our accounts team to look at it, and they'll get back to you within a few hours.",
+  technical:"Thanks for the report, and sorry for the trouble. I've passed the details to our engineers, who will investigate and update you here.",
+  other:"Thanks for getting in touch. I've passed your message to the right team, and someone will reply soon.",
+};
+
+// whole words only, so "blocked" doesn't count as "locked"
+const has=(s,w)=>new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}\\b`).test(s);
+function classify(t){
+  const s = (t.subject+" \n"+t.description).toLowerCase();
+  const subj = t.subject.toLowerCase().trim();
+  const looksLikeQuestion = QUESTION_STARTS.some(w=>subj.startsWith(w)) || subj.endsWith("?");
+  let category = "other";
+  for (const [c,ws] of CATEGORY_WORDS){ if (ws.some(w=>has(s,w))) { category=c; break; } }
+  if (looksLikeQuestion && (category==="other" || FAQ.some(f=>f.k.some(k=>has(s,k))))) category="platform";
+  const severity = HIGH.some(w=>has(s,w)) ? "high" : "low";
+  return {category, severity: category==="platform" ? "low" : severity};
+}
+function answerFromFaq(t){
+  const s = (t.subject+" "+t.description).toLowerCase();
+  let best=null, score=0;
+  for (const f of FAQ){ const n=f.k.filter(k=>has(s,k)).length; if(n>score){score=n;best=f;} }
+  return best ? best.a+"\n\nIf that doesn't answer it, reply here and a person will pick it up."
+              : "I couldn't find that in our help articles, so I've flagged your question for the team. Someone will reply here soon.";
+}
+
+/* ---------- storage ---------- */
+const KEY="helpdesk-demo-v1";
+let db = load();
+function load(){
+  try{ const raw=localStorage.getItem(KEY); if(raw) return JSON.parse(raw); }catch(e){}
+  return fresh();
+}
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){} }
+function fresh(){
+  return {seq:1000, view:"both", customer:"ana", tickets:[], selCustomer:null, selAdmin:null, adminTab:"review", crash:false};
+}
+
+/* ---------- ids and time ---------- */
+const now=()=>Date.now();
+const iso=t=>new Date(t).toISOString();
+const ago=t=>{const s=Math.round((now()-t)/1000); if(s<5)return"just now"; if(s<60)return s+"s ago"; const m=Math.round(s/60); if(m<60)return m+"m ago"; return Math.round(m/60)+"h ago";};
+const hex=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),b=>b.toString(16).padStart(2,"0")).join("");
+const uuid=()=>{const h=hex(16);return `${h.slice(0,8)}-${h.slice(8,12)}-7${h.slice(13,16)}-${h.slice(16,20)}-${h.slice(20)}`;};
+const workerId=()=>hex(6)+":1:"+hex(3);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ---------- the ticket state machine (helpdesk side) ---------- */
+const TICKET_MACHINE = {
+  submit:       {from:[null], to:"received"},
+  await_review: {from:["received"], to:"awaiting_review"},
+  deliver:      {from:["received","awaiting_review"], to:null /* answered|open|closed, from resolution */},
+  reject:       {from:["awaiting_review"], to:"closed"},
+  admin_reply:  {from:["answered","open"], to:"open"},
+  close:        {from:["answered","open"], to:"closed"},
+  fail:         {from:["received","awaiting_review"], to:"failed"},
+  retry:        {from:["failed"], to:"received"},
+};
+function fire(t, event, to){
+  const ev=TICKET_MACHINE[event];
+  if(!ev.from.includes(t.status ?? null)) throw new Error(`can't ${event} a ${t.status} ticket`);
+  t.status = to ?? ev.to;
+  t.updatedAt = now();
+}
+const STATUS_LABEL={received:"Received",awaiting_review:"Waiting for review",answered:"Answered",open:"Replied, in progress",closed:"Closed",failed:"Something went wrong"};
+const CUSTOMER_LABEL={...STATUS_LABEL, awaiting_review:"Being reviewed"};
+
+/* ---------- the run, as dagrunner would record it ---------- */
+function newRun(t){
+  return {run_id:uuid(), workflow:"helpdesk", version:1, tenant_id:"acme", state:"queued",
+    pool:"1c0.5m", segment:0, worker_id:null, current_nodes:[], steps:[], approvals:[], history:[],
+    approval_request:null, result:null, plan:null, nextAt:now()+400, created_at:iso(now())};
+}
+function hist(run, event, to, detail={}){ run.history.push({event, from_state:run.state, to_state:to, at:iso(now()), detail}); run.state=to; }
+function startStep(run,node){ run.current_nodes=[node]; run.steps.push({node, attempt:run.steps.filter(s=>s.node===node).length+1, outcome:"running", error:null, pool:run.pool, worker_id:run.worker_id, started_at:iso(now()), finished_at:null}); }
+function finishStep(run,outcome="succeeded",error=null){ const s=run.steps[run.steps.length-1]; s.outcome=outcome; s.error=error; s.finished_at=iso(now()); run.current_nodes=[]; }
+
+const NODE_MS={classify:1100, acknowledge:700, draft:1200, answer:1200, send:800};
+
+/* one engine tick: advance any run that is due */
+function tick(){
+  let changed=false;
+  for (const t of db.tickets){
+    const r=t.run; if(!r || !r.nextAt || r.nextAt>now()) continue;
+    changed=true; advance(t,r);
+  }
+  if(changed){ save(); render(); }
+}
+function claim(r){ hist(r,"dispatch","dispatched"); r.worker_id=workerId(); r.segment++; hist(r,"claim","running",{worker_id:r.worker_id, queue_wait_s:+(Math.random()*0.04).toFixed(6)}); }
+function advance(t,r){
+  r.nextAt=null;
+  switch(r.state){
+    case "queued": hist(r,"admit","ready"); r.nextAt=now()+150; return;
+    case "ready": claim(r); r.plan = r.plan || ["classify"]; startStep(r,r.plan[0]); r.nextAt=now()+NODE_MS[r.plan[0]]; return;
+    case "running": return runNode(t,r);
+  }
+}
+function runNode(t,r){
+  const node=r.current_nodes[0];
+  if(node==="classify"){
+    t.classification=classify(t); finishStep(r);
+    const next = t.classification.category==="platform" ? "answer" : "acknowledge";
+    startStep(r,next); r.nextAt=now()+NODE_MS[next]; return;
+  }
+  if(node==="answer"){
+    t.draft=answerFromFaq(t); t.resolution="answered"; finishStep(r);
+    startStep(r,"send"); r.nextAt=now()+NODE_MS.send; return;
+  }
+  if(node==="acknowledge"){
+    // the LLM writes a receipt and it is delivered straight away, before any human looks
+    postMessage(t, `${r.run_id}:acknowledge`, "assistant", acknowledgement(t));
+    finishStep(r);
+    startStep(r,"draft"); r.nextAt=now()+NODE_MS.draft; return;
+  }
+  if(node==="draft"){
+    t.draft=DRAFTS[t.classification.category]; finishStep(r);
+    startStep(r,"review");
+    r.approval_request={payload:{draft:t.draft, classification:t.classification}, requested_at:iso(now())};
+    finishStep(r,"waiting");
+    hist(r,"await_approval","awaiting_approval",{node:"review"});
+    fire(t,"await_review");
+    return;
+  }
+  if(node==="send"){
+    const deliveryKey=`${r.run_id}:send`;
+    const firstAttempt=r.steps.filter(s=>s.node==="send").length===1;
+    deliver(t,deliveryKey);
+    if(db.crash && firstAttempt){
+      // the reply reached the helpdesk, then the worker died before the step's result was saved
+      finishStep(r,"failed",{type:"WorkerLost",message:"worker exited with code 137 during send"});
+      hist(r,"worker_lost","ready",{worker_id:r.worker_id});
+      r.after_crash=true;
+      r.nextAt=now()+900; r.plan=["send"]; return;
+    }
+    finishStep(r);
+    r.result={classification:t.classification, draft:t.draft, delivery:t.delivery, resolution:t.resolution};
+    hist(r,"succeed","succeeded",{segment:r.segment});
+    r.finished_at=iso(now());
+    fire(t,"deliver",t.resolution);
+    return;
+  }
+}
+const TEAM={billing:"billing",security:"security",account:"accounts",technical:"engineering",other:"support"};
+const AREA={billing:"a billing issue",security:"a possible security problem",account:"trouble with your account",technical:"a technical problem",other:"your request"};
+function acknowledgement(t){
+  const c=t.classification;
+  const urgent = c.severity==="high"
+    ? " Because this looks urgent, I've moved it to the front of the queue and alerted the on-call team."
+    : "";
+  return `Hi ${t.customer}, thanks for getting in touch. I've received your ticket ${t.id} about ${AREA[c.category]} and passed it to our ${TEAM[c.category]} team.${urgent} A member of the team is reviewing it now and will reply on this thread${c.severity==="high"?" as soon as possible":", usually within one working day"}.`;
+}
+/* the helpdesk's /deliveries endpoint: keyed on the idempotency key, so a repeat is a no-op */
+function postMessage(t,key,author,body,name){
+  db.deliveries = db.deliveries || {};
+  if(db.deliveries[key]){
+    t.messages.push({author:"system", body:`Duplicate delivery ${key.slice(0,8)}… ignored (same idempotency key). The customer saw one reply.`, at:now(), adminOnly:true});
+    return null;
+  }
+  const d={delivery_id:uuid(), key, received_at:iso(now())};
+  db.deliveries[key]=d;
+  t.messages.push({author, name, body, at:now()});
+  return d;
+}
+function deliver(t,key){
+  const d=postMessage(t,key, t.resolution==="answered" ? "assistant" : "admin", t.draft, t.approvedBy);
+  if(d) t.delivery=d;
+}
+
+/* ---------- actions ---------- */
+function submitTicket(subject, description){
+  const t={id:"T-"+(++db.seq), customer:db.customer, subject, description, status:null, createdAt:now(),
+    messages:[{author:"customer", name:db.customer, body:`${subject}\n\n${description}`, at:now()}], classification:null, draft:null};
+  fire(t,"submit");
+  t.run=newRun(t);
+  db.tickets.unshift(t); db.selCustomer=t.id; save(); render(); toast(`Submitted ${t.id}`);
+}
+function decide(t, resolution, reply, admin){
+  const r=t.run;
+  const review=r.steps.find(s=>s.node==="review"&&s.outcome==="waiting");
+  if(review){ review.outcome = resolution==="reject" ? "rejected" : "succeeded"; review.finished_at=iso(now()); }
+  if(resolution==="reject"){
+    r.approvals.push({decision:"reject", decided_by:admin, comment:reply||null, at:iso(now())});
+    r.approval_request=null; hist(r,"reject","rejected",{decided_by:admin}); r.finished_at=iso(now());
+    fire(t,"reject");
+    t.messages.push({author:"system", body:"This ticket was closed without a reply.", at:now()});
+  } else {
+    t.draft=reply; t.resolution=resolution; t.approvedBy=admin;
+    r.approvals.push({decision:"approve", decided_by:admin, comment:null, response:{reply, resolution}, at:iso(now())});
+    r.approval_request=null; hist(r,"approve","ready",{decided_by:admin});
+    r.plan=["send"]; r.nextAt=now()+300;
+  }
+  save(); render(); toast(resolution==="reject"?"Rejected":"Sending reply…");
+}
+function adminReply(t, body, admin){
+  t.messages.push({author:"admin", name:admin, body, at:now()});
+  if(t.status==="answered") fire(t,"admin_reply"); else t.updatedAt=now();
+  save(); render(); toast("Reply added");
+}
+function closeTicket(t){ fire(t,"close"); t.messages.push({author:"system", body:"Ticket closed.", at:now()}); save(); render(); }
+
+/* ---------- rendering ---------- */
+const main=document.getElementById("main");
+let draftEdits={}; // admin edits in progress, so a refresh doesn't wipe typing
+
+function render(){
+  // remember focus and text being typed
+  const active=document.activeElement; const fid=active&&active.id; const sel=fid&&active.selectionStart;
+  document.querySelectorAll("[data-keep]").forEach(el=>{draftEdits[el.id]=el.value;});
+
+  document.querySelectorAll("#viewSeg button").forEach(b=>b.classList.toggle("on",b.dataset.v===db.view));
+  document.getElementById("crashToggle").checked=!!db.crash;
+  main.className = db.view==="both" ? "both" : "";
+  main.innerHTML = (db.view!=="admin" ? customerPane() : "") + (db.view!=="customer" ? adminPane() : "");
+
+  document.querySelectorAll("[data-keep]").forEach(el=>{ if(draftEdits[el.id]!==undefined) el.value=draftEdits[el.id]; });
+  if(fid){ const el=document.getElementById(fid); if(el){ el.focus(); try{ el.setSelectionRange(sel,sel);}catch(e){} } }
+}
+
+function pill(status, customer){ return `<span class="pill s-${status}">${esc((customer?CUSTOMER_LABEL:STATUS_LABEL)[status])}</span>`; }
+
+function customerPane(){
+  const mine=db.tickets.filter(t=>t.customer===db.customer);
+  const t=mine.find(x=>x.id===db.selCustomer);
+  return `<section class="pane">
+    <div class="ph"><h2>Customer</h2><span class="tag">acme support</span><div class="spacer"></div>
+      <span class="note">Signed in as</span><input id="custName" data-keep style="width:120px" value="${esc(db.customer)}"></div>
+    <div class="split">
+      <div class="l">
+        <div style="padding:12px"><button class="primary" style="width:100%" data-act="newTicket">New ticket</button></div>
+        <div class="list">${mine.length? mine.map(x=>`
+          <div class="row ${x.id===db.selCustomer?"sel":""}" data-act="selCustomer" data-id="${x.id}">
+            <div class="t">${esc(x.subject)}</div>${pill(x.status,true)}
+            <div class="m">${x.id} · ${ago(x.createdAt)}</div>
+          </div>`).join("") : `<div class="empty">No tickets yet.</div>`}</div>
+      </div>
+      <div class="r">${t ? customerTicket(t) : newTicketForm()}</div>
+    </div></section>`;
+}
+function newTicketForm(){
+  return `<div class="card"><h3>Contact support</h3>
+    <div class="note">Try one of these, or write your own:</div>
+    <div class="samples" style="margin-top:6px">
+      <button data-act="sample" data-s="How do I export my data?|I need all my projects as CSV for our audit.">Product question</button>
+      <button data-act="sample" data-s="Refund|I was charged twice for November.">Billing</button>
+      <button data-act="sample" data-s="Site is down|Every page returns a 500 error since 9am, the whole team is blocked.">Outage (high)</button>
+      <button data-act="sample" data-s="Possible account breach|I got a login alert from a country I've never been to.">Security (high)</button>
+      <button data-act="sample" data-s="Where do I get an API key?|Want to connect our CI.">API question</button>
+    </div>
+    <label for="subj">Subject</label><input id="subj" data-keep maxlength="120">
+    <label for="desc">What's going on?</label><textarea id="desc" data-keep maxlength="2000"></textarea>
+    <div class="actions"><button class="primary" data-act="submit">Submit ticket</button></div></div>`;
+}
+function customerTicket(t){
+  const visible=t.messages.filter(m=>!m.adminOnly);
+  return `<div class="card"><div style="display:flex;gap:8px;align-items:center"><h3 style="margin:0;flex:1">${esc(t.subject)}</h3>${pill(t.status,true)}</div>
+      <div class="note">${t.id} · opened ${ago(t.createdAt)}</div></div>
+    ${progressForCustomer(t)}
+    <div class="thread">${visible.map(msgHtml).join("")}</div>`;
+}
+function progressForCustomer(t){
+  if(t.status!=="received") return "";
+  return `<div class="card note"><span class="dot run"></span>We're reading your ticket…</div>`;
+}
+function msgHtml(m){
+  const who={customer:m.name||"You",assistant:"Assistant (automatic)",admin:(m.name?m.name+" · ":"")+"Support team",system:""}[m.author];
+  if(m.author==="system") return `<div class="msg system">${esc(m.body)}</div>`;
+  return `<div class="msg ${m.author}"><div class="who"><b>${esc(who)}</b><span>${ago(m.at)}</span></div><p>${esc(m.body)}</p></div>`;
+}
+
+const TABS=[["review","Needs review",t=>t.status==="awaiting_review"],["auto","Answered automatically",t=>t.status==="answered"],
+  ["open","Open",t=>t.status==="open"],["progress","In progress",t=>t.status==="received"],["closed","Closed",t=>t.status==="closed"],
+  ["failed","Failed",t=>t.status==="failed"],["all","All",()=>true]];
+
+function adminPane(){
+  const tab=TABS.find(x=>x[0]===db.adminTab)||TABS[0];
+  const list=db.tickets.filter(tab[2]);
+  const t=db.tickets.find(x=>x.id===db.selAdmin);
+  return `<section class="pane">
+    <div class="ph"><h2>Admin</h2><span class="tag">support console</span><div class="spacer"></div>
+      <span class="note">Admin</span><input id="adminName" data-keep style="width:110px" value="${esc(db.admin||"sam")}"></div>
+    <div style="padding:10px 12px;border-bottom:1px solid var(--line)" class="tabs">
+      ${TABS.map(([k,l,f])=>{const n=db.tickets.filter(f).length; return `<button class="${k===tab[0]?"on":""}" data-act="tab" data-k="${k}">${l}<span class="n">${n}</span></button>`;}).join("")}
+    </div>
+    <div class="split">
+      <div class="l"><div class="list">${list.length? list.map(x=>`
+        <div class="row ${x.id===db.selAdmin?"sel":""}" data-act="selAdmin" data-id="${x.id}">
+          <div class="t">${esc(x.subject)}</div>${pill(x.status)}
+          <div class="m">${x.id} · ${esc(x.customer)} · ${x.classification?esc(x.classification.category)+(x.classification.severity==="high"?" · <b style='color:var(--bad)'>high</b>":""):"classifying…"}</div>
+        </div>`).join("") : `<div class="empty">Nothing here.</div>`}</div></div>
+      <div class="r">${t ? adminTicket(t) : `<div class="empty">Pick a ticket.</div>`}</div>
+    </div></section>`;
+}
+function adminTicket(t){
+  const c=t.classification;
+  let action="";
+  if(t.status==="awaiting_review"){
+    action=`<div class="card" style="border-color:var(--warn)"><h3>Review the drafted reply</h3>
+      <div class="note">The run is paused in <code>awaiting_approval</code>. Nothing reaches the customer until you choose.</div>
+      <label for="draft-${t.id}">Reply to send</label>
+      <textarea id="draft-${t.id}" data-keep style="min-height:110px">${esc(t.draft)}</textarea>
+      <div class="actions">
+        <button class="primary" data-act="decide" data-r="closed" data-id="${t.id}">Send and close</button>
+        <button data-act="decide" data-r="open" data-id="${t.id}">Send, keep open</button>
+        <button class="danger" data-act="decide" data-r="reject" data-id="${t.id}">Reject (no reply)</button>
+      </div>
+      <div class="note" style="margin-top:6px">“Keep open” sends the reply but leaves the ticket for someone to act on, such as issuing the refund.</div></div>`;
+  } else if(t.status==="answered"||t.status==="open"){
+    action=`<div class="card"><h3>${t.status==="answered"?"Answered automatically. Add to the thread if needed.":"Reply on the thread"}</h3>
+      <textarea id="reply-${t.id}" data-keep placeholder="Write a reply…"></textarea>
+      <div class="actions"><button class="primary" data-act="reply" data-id="${t.id}">Send reply</button>
+      <button data-act="close" data-id="${t.id}">Close ticket</button></div></div>`;
+  } else if(t.status==="received"){
+    action=`<div class="card note"><span class="dot run"></span>The workflow is running: ${esc(t.run.current_nodes[0]||t.run.state)}…</div>`;
+  }
+  return `<div class="card"><div style="display:flex;gap:8px;align-items:center"><h3 style="margin:0;flex:1">${esc(t.subject)}</h3>${pill(t.status)}</div>
+      <dl class="kv" style="margin-top:8px"><dt>Ticket</dt><dd>${t.id}, from ${esc(t.customer)}, ${ago(t.createdAt)}</dd>
+      <dt>Category</dt><dd>${c?esc(c.category):"…"}</dd><dt>Severity</dt><dd>${c?(c.severity==="high"?"<b style='color:var(--bad)'>high</b>":"low"):"…"}</dd>
+      ${t.resolution?`<dt>Outcome</dt><dd>${esc(t.resolution)}</dd>`:""}</dl></div>
+    ${action}
+    <div class="thread">${t.messages.map(msgHtml).join("")}</div>
+    ${runPanel(t.run)}`;
+}
+function runPanel(r){
+  const dot=o=>({succeeded:"ok",running:"run",failed:"bad",waiting:"wait"}[o]||"");
+  return `<div class="card"><details><summary>View run ${r.run_id.slice(0,8)}… (${esc(r.state)})</summary>
+    <dl class="kv" style="margin:10px 0"><dt>Workflow</dt><dd>${r.workflow} v${r.version}</dd><dt>State</dt><dd><b>${esc(r.state)}</b></dd>
+      <dt>Pool</dt><dd>${r.pool}</dd><dt>Segment</dt><dd>${r.segment}</dd><dt>Worker</dt><dd>${esc(r.worker_id||"–")}</dd></dl>
+    <div class="steps">${r.steps.map(s=>`<div class="step"><span><span class="dot ${dot(s.outcome)}"></span>${s.node}</span>
+      <span class="note">attempt ${s.attempt}${s.error?" · "+esc(s.error.message):""}</span><span class="note">${s.outcome}</span></div>`).join("")||`<span class="note">No steps yet.</span>`}</div>
+    ${r.approvals.length?`<label>Approvals</label><div class="hist">${r.approvals.map(a=>esc(JSON.stringify(a))).join("<br>")}</div>`:""}
+    <label>History</label><div class="hist">${r.history.map(h=>`${h.at.slice(11,23)}  ${h.event.padEnd(14)} ${h.from_state} → ${h.to_state}${Object.keys(h.detail).length?"  "+esc(JSON.stringify(h.detail)):""}`).join("<br>")||"–"}</div>
+    <div class="note" style="margin-top:8px">This is what <code>GET /runs/${r.run_id.slice(0,8)}…</code> shows on the real platform.</div>
+  </details></div>`;
+}
+
+/* ---------- events ---------- */
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-act],[data-v]"); if(!b) return;
+  if(b.dataset.v){ db.view=b.dataset.v; save(); render(); return; }
+  const id=b.dataset.id, t=db.tickets.find(x=>x.id===id), admin=(db.admin||"sam");
+  switch(b.dataset.act){
+    case "newTicket": db.selCustomer=null; save(); render(); break;
+    case "selCustomer": db.selCustomer=id; save(); render(); break;
+    case "selAdmin": db.selAdmin=id; save(); render(); break;
+    case "tab": db.adminTab=b.dataset.k; save(); render(); break;
+    case "sample": { const [s,d]=b.dataset.s.split("|"); document.getElementById("subj").value=s; document.getElementById("desc").value=d; break; }
+    case "submit": {
+      const s=document.getElementById("subj").value.trim(), d=document.getElementById("desc").value.trim();
+      if(!s||!d){ toast("Add a subject and a description"); return; }
+      delete draftEdits.subj; delete draftEdits.desc; submitTicket(s,d); break;
+    }
+    case "decide": {
+      const el=document.getElementById("draft-"+id); const reply=el.value.trim();
+      if(b.dataset.r!=="reject" && !reply){ toast("The reply can't be empty"); return; }
+      delete draftEdits["draft-"+id]; decide(t,b.dataset.r,reply,admin); break;
+    }
+    case "reply": {
+      const el=document.getElementById("reply-"+id); const body=el.value.trim(); if(!body){ toast("Write something first"); return; }
+      delete draftEdits["reply-"+id]; adminReply(t,body,admin); break;
+    }
+    case "close": closeTicket(t); break;
+  }
+});
+document.addEventListener("change",e=>{
+  if(e.target.id==="custName"){ db.customer=e.target.value.trim()||"ana"; db.selCustomer=null; delete draftEdits.custName; save(); render(); }
+  if(e.target.id==="adminName"){ db.admin=e.target.value.trim()||"sam"; delete draftEdits.adminName; save(); render(); }
+  if(e.target.id==="crashToggle"){ db.crash=e.target.checked; save(); toast(db.crash?"The next send will crash once, then retry":"Crashes off"); }
+});
+document.getElementById("resetBtn").addEventListener("click",()=>{ db=fresh(); draftEdits={}; save(); render(); toast("Demo reset"); });
+// keep two open tabs of this page in step
+window.addEventListener("storage",e=>{ if(e.key===KEY){ db=load(); render(); } });
+
+let toastTimer;
+function toast(s){ const el=document.getElementById("toast"); el.textContent=s; el.classList.add("on"); clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.remove("on"),1800); }
+
+render();
+setInterval(tick,250);
+setInterval(()=>{ if(!document.activeElement || document.activeElement===document.body) render(); },5000); // refresh "x ago"
+</script>
+</body>
+</html>
