@@ -31,6 +31,7 @@ dependencies = [
     "jinja2>=3.1.6",
     "python-multipart>=0.0.34",
     "langchain-google-genai>=4.5.3",
+    "langchain-groq>=1.2.1",
 ]
 
 [tool.uv]
@@ -146,10 +147,11 @@ extend_exclude = ["\\.claude/hooks"]
 # imported from tests and conftest.py. Excluding the tests instead would hide which
 # dependencies they need.
 DEP004 = ["pytest", "testcontainers"]
-# init_chat_model imports langchain-google-genai itself when LLM_MODEL names google_genai.
+# init_chat_model imports langchain-google-genai and langchain-groq itself when LLM_MODEL
+# names google_genai or groq.
 # FastAPI imports python-multipart itself to parse the helpdesk's HTML forms; no file of ours
 # imports it by name.
-DEP002 = ["python-multipart", "langchain-google-genai"]
+DEP002 = ["python-multipart", "langchain-google-genai", "langchain-groq"]
 
 [tool.pytest.ini_options]
 testpaths = ["core", "modules", "apps", "external", "helpdesk", "scripts", ".githooks", ".claude/hooks", "tests", "managers"]

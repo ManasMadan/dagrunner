@@ -482,11 +482,12 @@ every call writes one `llm_usage` log line with token counts, as a real call doe
 
 `LLM_MODE=real` builds the model with LangChain's `init_chat_model(LLM_MODEL)`, for example
 `LLM_MODEL=anthropic:claude-fable-5-2` with `ANTHROPIC_API_KEY` set, or
-`LLM_MODEL=google_genai:gemini-2.5-flash` with `GOOGLE_API_KEY` set; both provider packages are
-installed. **I have not run real mode against a live API.** The mock is the tested
-path. The tests check that real mode builds the configured provider's model without making a request,
-but the prompts, the structured output and the re-ask on a bad answer have not met a real
-provider.
+`LLM_MODEL=google_genai:gemini-2.5-flash` with `GOOGLE_API_KEY` set, or
+`LLM_MODEL=groq:openai/gpt-oss-120b` with `GROQ_API_KEY` set (Groq has a free plan); all three
+provider packages are installed. I ran the triage and helpdesk flows once against Groq's
+`openai/gpt-oss-120b`: classification, drafting, the approval pause and the refund tool call
+all worked. That was a manual run, not a test: the automated tests and the demos use the mock,
+and they check that real mode builds the configured provider's model without making a request.
 
 ## Extension map
 
@@ -584,7 +585,8 @@ manager.
 - LangGraph's checkpoint tables grow with every run and are not pruned.
 - One scheduler instance is what I tested.
 - No auth; the tenant ID is trusted as sent.
-- Real-LLM mode is untested against a live provider.
+- Real-LLM mode has been run by hand against one provider (Groq, `openai/gpt-oss-120b`), not in
+  the automated tests.
 - RabbitMQ's consumer timeout must exceed the longest segment; it is set per queue
   (`CONSUMER_TIMEOUT_S`).
 - An error's traceback is stored and returned in `GET /runs/{id}`. That is on purpose: whoever

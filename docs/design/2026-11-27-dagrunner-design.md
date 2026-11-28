@@ -61,7 +61,7 @@ Deferred and listed in the README as future extensions: Bazel builds, a CI workf
 
 - Python 3.14, synchronous (blocking) code everywhere.
 - Runs locally with Docker Compose: `make up` (`docker compose up --build`) starts everything, and Docker is the only prerequisite.
-- Real-LLM mode is implemented but has not been exercised against a live provider; mock mode is the tested path. The README says so.
+- Real-LLM mode is implemented and has been run by hand against Groq; mock mode is the tested path. The README says so.
 
 ## 4. Approaches considered
 
@@ -88,7 +88,7 @@ Any of them passes the acceptance scenarios. Rejected because the queue semantic
 | Worker model | One run at a time per worker process; throughput from replicas; the graph runs in a child process |
 | Workflow model | A LangGraph graph in Python, with a small YAML file of settings beside it |
 | Checkpointing | LangGraph's Postgres checkpointer after every node; LangGraph tasks inside a node |
-| LLM | Provider-agnostic via LangChain `init_chat_model`; not live-tested; mock mode by keyword rules |
+| LLM | Provider-agnostic via LangChain `init_chat_model`; run by hand against Groq; mock mode by keyword rules |
 | Logging | structlog, JSON |
 | Telemetry | OpenTelemetry on by default, with a `grafana/otel-lgtm` viewer container |
 | Cron library | croniter |
@@ -781,7 +781,7 @@ The README covers: prerequisites (Docker); `make up`; developer setup (`make set
 - LangGraph's checkpoint tables grow with every run and are not pruned.
 - One scheduler instance is what is tested.
 - No auth; the tenant ID is trusted as sent.
-- Real-LLM mode is untested against a live provider.
+- Real-LLM mode has been run by hand against one provider, not in the automated tests.
 - A task's result is written a moment after the task returns, so a crash in that moment runs that one task again. Work inside a node is at least once; side effects rely on their idempotency key.
 - RabbitMQ's consumer timeout must exceed the longest segment; it is set per queue.
 

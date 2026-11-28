@@ -31,7 +31,7 @@ COMPOSE_VARIABLE = re.compile(r"\$\{([A-Z][A-Z0-9_]*):-")
 # A setting line in `.env.example`, either set (`KEY=value`) or left at its code default (`# KEY=`).
 # Keys read from the environment by a library rather than by a settings class: the provider's
 # LangChain package reads its own API key, and Compose passes `.env` to every service.
-LIBRARY_KEYS = {"ANTHROPIC_API_KEY", "GOOGLE_API_KEY"}
+LIBRARY_KEYS = {"ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "GROQ_API_KEY"}
 SETTING_LINE = re.compile(r"^(?:# )?([A-Z][A-Z0-9_]*)=")
 
 
