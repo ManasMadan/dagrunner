@@ -27,10 +27,12 @@ helper raises `NotInSegment`. The node's name comes from LangGraph's
 `open_checkpointer(psycopg_url)` opens LangGraph's `PostgresSaver` on its own connection, and
 `setup_checkpoint_tables(psycopg_url)` creates its tables; running it again changes nothing.
 
-`run_locally(build, graph_input, decision)` runs a whole graph with LangGraph's in-memory
+`run_locally(build, graph_input, decision, responses=())` runs a whole graph with LangGraph's in-memory
 saver and no broker or database, for a manager's `__main__`. It stops at a pause and returns
 `awaiting_approval` with the payload when no decision is given, returns `rejected` without
-resuming on reject, as the platform does, and resumes as `local` on approve. Pauses in two
+resuming on reject, as the platform does, and resumes as `local` on approve. A graph that pauses
+more than once gets the next of `responses` as each approval's `response`, then none once they
+run out. Pauses in two
 nodes of one step raise `ParallelApprovals`, since one decision cannot answer both. Progress reports
 go to the log there.
 

@@ -3,7 +3,7 @@ import pytest
 from core.types import JsonObject
 from modules.graph.errors import ParallelApprovals
 from modules.graph.services.local_runner import run_locally
-from modules.graph.tests.node_graphs import gated, plain, reporting, two_gates
+from modules.graph.tests.node_graphs import asks_twice, gated, plain, reporting, two_gates
 from modules.workflows import NotAGraph
 
 INPUT: JsonObject = {"ran": ["start"]}
@@ -42,3 +42,11 @@ def test_local_runner_refuses_a_builder_that_does_not_return_a_graph() -> None:
     """Anything but an uncompiled StateGraph is refused, as at registration."""
     with pytest.raises(NotAGraph):
         run_locally(lambda: "not a graph", INPUT, None)
+
+
+def test_local_runner_resumes_each_pause_with_the_next_response() -> None:
+    """On approve the responses go out in order, one per pause, then None once they run out."""
+    two = run_locally(asks_twice, INPUT, "approve", responses=[{"n": 1}, {"n": 2}])
+    assert two.values["ran"] == ["start", "first={'n': 1}", "second={'n': 2}"]
+    one = run_locally(asks_twice, INPUT, "approve", responses=[{"n": 1}])
+    assert one.values["ran"] == ["start", "first={'n': 1}", "second=None"]

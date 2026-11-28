@@ -2,7 +2,7 @@
 
 import sys
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from typing import Literal, TypedDict, TypeIs
 
@@ -66,14 +66,17 @@ def run_locally(
     build: Callable[[], object],
     graph_input: JsonObject,
     decision: Literal["approve", "reject"] | None,
+    responses: Sequence[JsonObject] = (),
 ) -> LocalResult:
     """Run the graph `build` returns, with LangGraph's in-memory saver, until it ends or pauses.
 
     At a pause with no decision it returns `awaiting_approval` with the pause's payload. On
     reject it returns `rejected` without resuming, as the platform does; on approve it
-    resumes as `local`. The node helpers work as they do in a segment, with no faults and
-    progress written to the log. Raises `NotAGraph` when `build` returns anything but an
-    uncompiled `StateGraph`, and `ParallelApprovals` when two nodes of one step pause.
+    resumes as `local`, each pause with the next of `responses` as the approval's `response`,
+    and with no response once they run out. The node helpers work as they do in a segment,
+    with no faults and progress written to the log. Raises `NotAGraph` when `build` returns
+    anything but an uncompiled `StateGraph`, and `ParallelApprovals` when two nodes of one
+    step pause.
     """
     builder = build()
     if not _is_state_graph(builder):
@@ -91,6 +94,7 @@ def run_locally(
         clock=SystemClock(),
         exit=sys.exit,
     )
+    queued = iter(responses)
     with segment_bound(binding):
         graph.invoke(graph_input, config)
         state = graph.get_state(config)
@@ -105,7 +109,8 @@ def run_locally(
                 return LocalResult("awaiting_approval", pause["value"])
             if decision == "reject":
                 return LocalResult("rejected", _values(state))
-            graph.invoke(Command(resume=_LOCAL_APPROVAL), config)
+            approval: ApprovalDecision = {**_LOCAL_APPROVAL, "response": next(queued, None)}
+            graph.invoke(Command(resume=approval), config)
             state = graph.get_state(config)
     return LocalResult("succeeded", _values(state))
 

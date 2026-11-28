@@ -211,3 +211,24 @@ def two_gates() -> Builder:
     builder.add_edge("gate", END)
     builder.add_edge("gate_too", END)
     return builder
+
+
+def asking(name: str) -> Node:
+    """Return a node that asks for approval and appends `name=` and the response to `ran`."""
+
+    def node(state: Sketch) -> Sketch:
+        decision = request_approval({"ask": name})
+        return {"ran": [*state.get("ran", []), f"{name}={decision['response']}"]}
+
+    return node
+
+
+def asks_twice() -> Builder:
+    """Build first -> second, where each asks for approval with its own name."""
+    builder = sketch_graph()
+    builder.add_node("first", asking("first"))
+    builder.add_node("second", asking("second"))
+    builder.add_edge(START, "first")
+    builder.add_edge("first", "second")
+    builder.add_edge("second", END)
+    return builder
