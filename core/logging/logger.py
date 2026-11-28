@@ -1,7 +1,9 @@
 """JSON logging to stdout, one event per line, with run IDs bound once per context."""
 
+import logging
 import sys
 from collections.abc import Sequence
+from types import TracebackType
 from typing import Literal, Self
 
 import structlog
@@ -22,29 +24,75 @@ class _NamedPrintLogger(structlog.PrintLogger):
         self.name = name
 
 
+class _StdoutHandler(logging.Handler):
+    """A standard-library handler that writes each formatted record to the current stdout."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """Write the record as one line; a `StreamHandler` would keep the stdout it saw first."""
+        sys.stdout.write(self.format(record) + "\n")
+        sys.stdout.flush()
+
+
+# The one handler on the root logger, kept here so a second `configure_logging` replaces its
+# format instead of adding another handler.
+_STDLIB_HANDLER = _StdoutHandler()
+
+
 def configure_logging(level: LogLevel = "INFO", extra_processors: Sequence[Processor] = ()) -> None:
     """Set the JSON format and the lowest level written; a process calls it once at start.
 
     `extra_processors` run on every line just before it is rendered. A process passes the
     telemetry ones (trace IDs, log export) here, so this package never imports telemetry.
 
+    Libraries that log through the standard library (uvicorn, the OpenTelemetry exporters)
+    reach the root logger, whose one handler renders their records through the same chain, so
+    every line a process writes is the same JSON.
+
     The import of this module calls it with the default, so logging works before a process
     gets to it. Loggers are built at each call rather than cached, which means a logger made at
     import time follows a later call here and writes to the stdout that is current when it logs.
     """
+    shared: list[Processor] = [
+        structlog.contextvars.merge_contextvars,
+        structlog.stdlib.add_logger_name,
+        structlog.processors.add_log_level,
+        structlog.processors.TimeStamper(fmt="iso", utc=True),
+        structlog.processors.dict_tracebacks,
+    ]
     structlog.configure(
-        processors=[
-            structlog.contextvars.merge_contextvars,
-            structlog.stdlib.add_logger_name,
-            structlog.processors.add_log_level,
-            structlog.processors.TimeStamper(fmt="iso", utc=True),
-            structlog.processors.dict_tracebacks,
-            *extra_processors,
-            structlog.processors.JSONRenderer(),
-        ],
+        processors=[*shared, *extra_processors, structlog.processors.JSONRenderer()],
         wrapper_class=structlog.make_filtering_bound_logger(level),
         logger_factory=_NamedPrintLogger,
         cache_logger_on_first_use=False,
+    )
+    _STDLIB_HANDLER.setFormatter(
+        structlog.stdlib.ProcessorFormatter(
+            foreign_pre_chain=shared,
+            processors=[
+                structlog.stdlib.ProcessorFormatter.remove_processors_meta,
+                *extra_processors,
+                structlog.processors.JSONRenderer(),
+            ],
+        )
+    )
+    root = logging.getLogger()
+    root.setLevel(level)
+    if _STDLIB_HANDLER not in root.handlers:
+        root.addHandler(_STDLIB_HANDLER)
+    sys.excepthook = log_uncaught
+
+
+def log_uncaught(
+    kind: type[BaseException], error: BaseException, traceback: TracebackType | None
+) -> None:
+    """Log an exception that ends the process as one JSON line, not Python's plain traceback.
+
+    `configure_logging` installs it as `sys.excepthook`, so a process that crashes while it
+    starts (a setting it cannot read, a database it cannot reach) still says so in the format
+    every other line is in.
+    """
+    structlog.stdlib.get_logger("uncaught").critical(
+        "process_crashed", exc_info=(kind, error, traceback)
     )
 
 

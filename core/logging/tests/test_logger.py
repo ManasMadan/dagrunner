@@ -1,4 +1,6 @@
 import json
+import logging
+import sys
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 
@@ -12,6 +14,7 @@ from core.logging import (
     setup_logger,
     unbind_context,
 )
+from core.logging.logger import log_uncaught
 
 JSON_OBJECT = TypeAdapter(dict[str, object])
 
@@ -106,3 +109,44 @@ def test_unbound_fields_are_not_logged_and_the_rest_stay(
     assert line["run_id"] == "r1"
     assert "node" not in line
     assert "attempt" not in line
+
+
+def test_a_standard_library_record_is_written_as_the_same_json(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """uvicorn's access lines come through the standard library and leave as JSON with context."""
+    bind_context(run_id="r1")
+    logging.getLogger("uvicorn.access").info('%s - "%s %s" %d', "127.0.0.1:5000", "GET", "/", 200)
+    line = last_line(capsys)
+    assert (line["event"], line["logger"], line["level"], line["run_id"]) == (
+        '127.0.0.1:5000 - "GET /" 200',
+        "uvicorn.access",
+        "info",
+        "r1",
+    )
+    assert "_record" not in line
+
+
+def test_configuring_twice_keeps_one_root_handler(capsys: pytest.CaptureFixture[str]) -> None:
+    """A second `configure_logging` changes the format rather than writing every line twice."""
+    configure_logging("DEBUG")
+    logging.getLogger("lib").debug("once")
+    assert capsys.readouterr().out.count('"once"') == 1
+
+
+def test_an_uncaught_exception_is_logged_as_one_json_line(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The hook `configure_logging` installs writes a crash as a structured line."""
+    assert sys.excepthook is log_uncaught
+    try:
+        raise RuntimeError("no database")
+    except RuntimeError as error:
+        log_uncaught(RuntimeError, error, error.__traceback__)
+    line = last_line(capsys)
+    assert (line["event"], line["level"], line["logger"]) == (
+        "process_crashed",
+        "critical",
+        "uncaught",
+    )
+    assert "no database" in json.dumps(line["exception"])
