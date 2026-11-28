@@ -11,8 +11,9 @@ from managers.helpdesk.mock_llm import (
     FAQ_KEYWORDS,
     NO_ANSWER,
     REFUND_DECLINED_DRAFT,
-    REFUND_DRAFT,
-    RESET_DRAFT,
+    REFUND_DONE_DRAFT,
+    RESET_DECLINED_DRAFT,
+    RESET_DONE_DRAFT,
     SIGN_OFF,
     acknowledgement,
     answer_from_faq,
@@ -169,35 +170,39 @@ def test_thanks_suggests_closing(message: str) -> None:
 def test_a_refund_request_calls_issue_refund_with_the_amount(
     message: str, amount: float | None
 ) -> None:
-    """A refund word calls issue_refund with the message and the first amount in it."""
+    """A refund word calls issue_refund with the message and the first amount in it, and
+    drafts nothing: the reply is drafted once the admin has decided."""
     answer = propose(message)
-    assert answer.text == REFUND_DRAFT
+    assert answer.text == ""
     assert calls(answer) == [("issue_refund", {"reason": message, "amount_usd": amount})]
 
 
 def test_a_locked_account_calls_reset_password() -> None:
     """An account word calls reset_password."""
     answer = propose("I can't log in, password not working.")
-    assert answer.text == RESET_DRAFT
+    assert answer.text == ""
     assert calls(answer) == [
         ("reset_password", {"reason": "I can't log in, password not working."})
     ]
 
 
-@pytest.mark.parametrize("listed", ["done", "declined"])
-def test_a_tool_done_or_declined_is_not_proposed_again(listed: str) -> None:
-    """Once a refund was done or declined the same words get a draft with no tool."""
-    tools = {listed: ("issue_refund",)}
-    answer = propose("I was charged twice", **tools)
-    assert calls(answer) == []
-    expected = REFUND_DECLINED_DRAFT if listed == "declined" else DRAFTS["billing"]
-    assert answer.text == expected
-
-
-def test_a_declined_reset_falls_to_the_category_draft() -> None:
-    """A declined reset gets the category's draft and no tool."""
-    answer = propose("password still broken", declined=("reset_password",))
-    assert (answer.text, calls(answer)) == (DRAFTS["billing"], [])
+@pytest.mark.parametrize(
+    ("message", "tool", "done_draft", "declined_draft"),
+    [
+        ("I was charged twice", "issue_refund", REFUND_DONE_DRAFT, REFUND_DECLINED_DRAFT),
+        ("password still broken", "reset_password", RESET_DONE_DRAFT, RESET_DECLINED_DRAFT),
+    ],
+)
+def test_once_decided_a_tool_is_not_called_again_and_the_reply_says_what_happened(
+    message: str, tool: str, done_draft: str, declined_draft: str
+) -> None:
+    """After the admin's decision the same words get no tool call, and a draft for done (with
+    the external reference) or for declined."""
+    done = propose(message, done=(f"{tool} (reference R-1)",))
+    assert (done.text, calls(done)) == (done_draft.format(reference="R-1"), [])
+    assert "R-1" in done.text
+    declined = propose(message, declined=(tool,))
+    assert (declined.text, calls(declined)) == (declined_draft, [])
 
 
 def test_only_the_last_customer_message_is_read() -> None:

@@ -82,13 +82,26 @@ REFUND_WORDS = ("refund", "charged", "charge", "twice")
 RESET_WORDS = ("password", "locked", "login", "sign in")
 SIGN_OFF = "Glad that's sorted. I'll close this ticket now; reply here any time if it comes back."
 SOLVED = "The customer says it is solved."
-REFUND_DRAFT = (
-    "Sorry about that. I've issued a refund for the duplicate charge; it will reach your card "
-    "in 5 to 10 working days."
+REFUND_DONE_DRAFT = (
+    "I've issued your refund (reference {reference}). It will reach your card in 5 to 10 "
+    "working days."
 )
-RESET_DRAFT = "I've sent a password reset link to the email on your account. It works for one hour."
 REFUND_DECLINED_DRAFT = (
-    "I've looked into this and I'm afraid we can't refund this charge. Here's why: ..."
+    "I've looked into this, and I'm afraid we can't refund this charge. If you think we've got "
+    "it wrong, reply here and we'll take another look."
+)
+RESET_DONE_DRAFT = (
+    "I've sent a password reset link to the email on your account (reference {reference}). It "
+    "works for one hour."
+)
+RESET_DECLINED_DRAFT = (
+    "For your security we can't reset the password from this ticket. Please use \"Forgot "
+    "password\" on the sign-in page, and reply here if that doesn't work."
+)
+# Per guarded tool: the words that ask for it, and the reply once it was done or declined.
+TOOL_RULES: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
+    ("issue_refund", REFUND_WORDS, REFUND_DONE_DRAFT, REFUND_DECLINED_DRAFT),
+    ("reset_password", RESET_WORDS, RESET_DONE_DRAFT, RESET_DECLINED_DRAFT),
 )
 _AMOUNT = re.compile(r"\$(?P<dollars>\d+(?:\.\d+)?)|\b(?P<cents>\d+\.\d\d)\b")
 # A thread entry starts a line with its author; a body may run over several lines.
@@ -166,10 +179,16 @@ def acknowledgement(ticket: TicketDict, classification: ClassificationDict) -> s
     )
 
 
-def _listed(head: str, name: str) -> list[str]:
-    """Read the tools on the propose prompt's `Done:` or `Declined:` line."""
+def _listed(head: str, name: str) -> dict[str, str]:
+    """Read the tools on the propose prompt's `Done:` or `Declined:` line, each with the
+    reference a done one carries (`tool (reference ...)`), or "" with none."""
     listed = "".join(re.findall(rf"^{name}: (.*)$", head, re.MULTILINE)[:1])
-    return [tool for tool in listed.split(", ") if tool not in {"", "none"}]
+    tools: dict[str, str] = {}
+    for entry in listed.split(", "):
+        tool, _, reference = entry.partition(" (reference ")
+        if tool not in {"", "none"}:
+            tools[tool] = reference.removesuffix(")")
+    return tools
 
 
 def last_customer_message(thread: str) -> str:
@@ -194,23 +213,29 @@ def _call(name: str, args: dict[str, object]) -> list[ToolCall]:
     return [{"name": name, "args": args, "id": f"mock-{name}", "type": "tool_call"}]
 
 
-def proposal(category: Category, message: str, done: list[str], declined: list[str]) -> AIMessage:
-    """Draft the next reply to the customer's last message, with at most one tool call.
+def proposal(
+    category: Category, message: str, done: dict[str, str], declined: dict[str, str]
+) -> AIMessage:
+    """Draft the next reply to the customer's last message, or call one guarded tool.
 
     The first rule that matches wins: thanks suggests closing; a refund or a locked account
-    calls its tool unless it was done or declined already; anything else gets the category's
-    draft, which after a declined refund says so.
+    calls its tool, or once the admin decided it, drafts the reply for done (with the
+    reference) or declined; anything else gets the category's draft.
     """
-    text, used = message.lower(), {*done, *declined}
+    text = message.lower()
     if any(has_word(text, word) for word in THANKS_WORDS):
         return AIMessage(SIGN_OFF, tool_calls=_call("close_ticket", {"reason": SOLVED}))
-    if "issue_refund" not in used and any(has_word(text, word) for word in REFUND_WORDS):
-        args: dict[str, object] = {"reason": message, "amount_usd": _amount(message)}
-        return AIMessage(REFUND_DRAFT, tool_calls=_call("issue_refund", args))
-    if "reset_password" not in used and any(has_word(text, word) for word in RESET_WORDS):
-        return AIMessage(RESET_DRAFT, tool_calls=_call("reset_password", {"reason": message}))
-    if category == "billing" and "issue_refund" in declined:
-        return AIMessage(REFUND_DECLINED_DRAFT)
+    for tool, words, done_draft, declined_draft in TOOL_RULES:
+        if not any(has_word(text, word) for word in words):
+            continue
+        if tool in done:
+            return AIMessage(done_draft.format(reference=done[tool]))
+        if tool in declined:
+            return AIMessage(declined_draft)
+        args: dict[str, object] = {"reason": message}
+        if tool == "issue_refund":
+            args["amount_usd"] = _amount(message)
+        return AIMessage("", tool_calls=_call(tool, args))
     return AIMessage(DRAFTS[category])
 
 

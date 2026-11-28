@@ -28,9 +28,11 @@ ACKNOWLEDGE_INSTRUCTION = (
 )
 PROPOSE_INSTRUCTION = (
     "Draft the next short, friendly reply to the customer on this support ticket, answering "
-    "the thread below. Call at most one tool. Call close_ticket when the customer's problem "
-    "looks solved. Never promise an action you did not call a tool for. Done lists the actions "
-    "already taken and Declined the ones an admin refused; do not call either again. "
+    "the thread below. Call at most one tool; an admin approves a refund or a reset before it "
+    "runs, and you will be asked again afterwards to write the reply. Call close_ticket when the "
+    "customer's problem looks solved. Never promise an action you did not call a tool for. Done "
+    "lists the actions already taken, with their references, and Declined the ones an admin "
+    "refused; do not call either again, but tell the customer what happened. "
     "It was classified as"
 )
 # The line `ticket_text` puts before the ticket. The mock rules read only what follows it, so a
@@ -65,8 +67,9 @@ def propose_prompt(
     done: list[str],
     declined: list[str],
 ) -> str:
-    """Write the propose prompt: the instruction and classification, the actions taken and
-    refused, the ticket, then the thread one `author: body` entry per line."""
+    """Write the propose prompt: the instruction and classification, the actions taken (each
+    as `tool (reference ...)`) and refused, the ticket, then the thread one `author: body`
+    entry per line."""
     head = classified_prompt(PROPOSE_INSTRUCTION, ticket, classification)
     instruction, _, ticket_block = head.partition(TICKET_LINE)
     lines = "\n".join(f"{entry['author']}: {entry['body']}" for entry in thread)

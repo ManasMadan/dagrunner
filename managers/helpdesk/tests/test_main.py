@@ -46,8 +46,9 @@ def test_main_prints_the_final_state(tmp_path: Path, helpdesk: list[Delivery]) -
     result = FINAL.validate_json(done.stdout.splitlines()[-1])
     assert result.state == "succeeded"
     assert result.values["closed"] is True
-    assert [d.body.kind for d in helpdesk] == ["acknowledgement", "reply"]
-    assert helpdesk[1].body.decided_by == "local"
+    # The bare local approve declines the refund at the tool pause, then closes at the reply.
+    assert [d.body.kind for d in helpdesk] == ["acknowledgement", "action", "reply"]
+    assert helpdesk[2].body.decided_by == "local"
 
 
 def test_importing_the_module_runs_nothing() -> None:

@@ -24,47 +24,77 @@ from modules.graph.services.segment_bound import segment_bound
 
 STATE = TypeAdapter(dict[str, object])
 DELIVERY = TypeAdapter(dict[str, object])
-APPROVE_REFUND: ApprovalDecision = {
-    "decision": "approve",
-    "decided_by": "sam",
-    "comment": None,
-    "response": {
+
+
+def approval(response: JsonObject) -> ApprovalDecision:
+    """sam's approve with a response."""
+    return {"decision": "approve", "decided_by": "sam", "comment": None, "response": response}
+
+
+APPROVE_REFUND = approval({"type": "tool_decision", "approve": True})
+SEND_AND_CLOSE = approval(
+    {
         "type": "decision",
         "thread": [{"author": "customer", "body": "I was charged twice for November, $49."}],
         "reply": "Refunded.",
-        "action": "approve",
         "close": True,
-    },
-}
+    }
+)
 
 
-@pytest.mark.parametrize("point", ["after_action", "after_send"])
-def test_a_crash_in_act_leaves_one_refund_and_one_reply(
-    point: str, helpdesk: list[Delivery], external: ExternalService
+@pytest.mark.parametrize("again", ["continue", "resume"])
+def test_a_crash_after_the_refund_leaves_one_refund_and_one_note(
+    again: str, helpdesk: list[Delivery], external: ExternalService
 ) -> None:
-    """The process dies after the refund, or after the reply, reached its service and before
-    the task's result was saved. The next attempt sends again with the same keys and gets the
-    first answers back, so the customer gets one refund and one reply."""
+    """The process dies after the refund reached the external service and before the task's
+    result was saved. The tool node runs again, whether the platform continues the run or
+    resumes it with the same decision (it keeps the decision until the next pause): it does
+    not pause again, calls again with the same key and gets the first answer, so the customer
+    gets one refund and one note, and the run goes on to the reply pause."""
     graph, config = compiled(build), thread()
     with segment_bound(binding()):
         graph.invoke(BILLING, config)
-    crashing = binding(faults=frozenset({f"helpdesk.act:{point}@1"}))
+    crashing = binding(faults=frozenset({"helpdesk.tool:after_action@1"}))
     with segment_bound(crashing), pytest.raises(Crashed) as caught:
         graph.invoke(Command(resume=APPROVE_REFUND), config)
     assert caught.value.args == (FAULT_EXIT_CODE,)
+    retry = None if again == "continue" else Command(resume=APPROVE_REFUND)
+    with segment_bound(binding(node_attempts={"tool": 1})):
+        final = STATE.validate_python(graph.invoke(retry, config))
+    [refund] = external.deliveries()
+    assert refund["key"] == f"{RUN}:tool:1:issue_refund:run"
+    receipt, note = helpdesk
+    assert (receipt.key, note.key) == (f"{RUN}:acknowledge", f"{RUN}:tool:1:issue_refund")
+    assert note.body.action is not None
+    assert note.body.action.reference == refund["delivery_id"]
+    proposal = DELIVERY.validate_python(final["proposal"])
+    assert (proposal["kind"], proposal["turn"]) == ("reply", 1)
+
+
+def test_a_crash_after_the_reply_leaves_one_reply(
+    helpdesk: list[Delivery], external: ExternalService
+) -> None:
+    """The process dies after the reply reached the helpdesk; the next attempt sends again
+    with the same key and gets the first delivery back."""
+    graph, config = compiled(build), thread()
+    with segment_bound(binding()):
+        graph.invoke(BILLING, config)
+        graph.invoke(Command(resume=APPROVE_REFUND), config)
+    crashing = binding(faults=frozenset({"helpdesk.act:after_send@1"}))
+    with segment_bound(crashing), pytest.raises(Crashed):
+        graph.invoke(Command(resume=SEND_AND_CLOSE), config)
     with segment_bound(binding(node_attempts={"act": 1})):
         final = STATE.validate_python(graph.invoke(None, config))
-    [refund] = external.deliveries()
-    assert refund["key"] == f"{RUN}:act:1:issue_refund"
-    receipt, reply = helpdesk
-    assert (receipt.key, reply.key) == (f"{RUN}:acknowledge", f"{RUN}:act:1")
-    assert reply.body.action is not None
-    assert reply.body.action.reference == refund["delivery_id"]
-    delivery = DELIVERY.validate_python(final["delivery"])
-    assert (delivery["delivery_id"], delivery["duplicate"]) == (
-        reply.delivery_id,
-        point == "after_send",
+    assert len(external.deliveries()) == 1
+    receipt, note, reply = helpdesk
+    assert (receipt.key, note.key, reply.key) == (
+        f"{RUN}:acknowledge",
+        f"{RUN}:tool:1:issue_refund",
+        f"{RUN}:act:2",
     )
+    delivery = DELIVERY.validate_python(final["delivery"])
+    assert (delivery["delivery_id"], delivery["duplicate"]) == (reply.delivery_id, True)
+    assert final["closed"] is True
 
 
 def test_propose_asks_no_llm_while_waiting_on_the_customer(helpdesk: list[Delivery]) -> None:
@@ -88,7 +118,8 @@ RESET = call("reset_password", {"reason": "locked"})
 
 
 def test_a_plan_reads_the_draft_the_first_action_and_the_close() -> None:
-    """The text is the draft, the first good action wins and close_ticket gives its reason."""
+    """The text is the draft, the first good guarded call wins and close_ticket gives its
+    reason."""
     message = AIMessage(
         "Done.", tool_calls=[REFUND, RESET, call("close_ticket", {"reason": "solved"})]
     )

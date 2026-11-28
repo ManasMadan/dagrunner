@@ -7,5 +7,7 @@ defaults:
   timeout: 120s
   retry: {max_attempts: 3, initial_delay: 1s, backoff_factor: 2, max_delay: 60s}
 nodes:
+  tool:
+    retry: {max_attempts: 5}
   act:
     retry: {max_attempts: 5}

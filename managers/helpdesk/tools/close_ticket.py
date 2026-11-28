@@ -8,5 +8,5 @@ CLOSE_TICKET = Tool(
     label="close",
     description="Suggest closing the ticket because the customer's problem looks solved.",
     args=ToolArgs,
-    external=False,
+    guarded=False,
 )

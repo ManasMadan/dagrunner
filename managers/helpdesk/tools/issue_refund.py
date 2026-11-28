@@ -15,5 +15,5 @@ ISSUE_REFUND = Tool(
     label="refund",
     description="Refund the customer for a charge, once an admin approves it.",
     args=IssueRefundArgs,
-    external=True,
+    guarded=True,
 )

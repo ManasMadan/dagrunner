@@ -8,5 +8,5 @@ RESET_PASSWORD = Tool(
     label="password reset",
     description="Send the customer a password reset link, once an admin approves it.",
     args=ToolArgs,
-    external=True,
+    guarded=True,
 )

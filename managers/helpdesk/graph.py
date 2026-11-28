@@ -5,7 +5,7 @@ from typing import Literal, Protocol
 
 from langgraph.graph import END, START, StateGraph
 
-from managers.helpdesk.nodes import acknowledge, act, answer, classify, propose, review
+from managers.helpdesk.nodes import acknowledge, act, answer, classify, propose, review, use_tool
 from managers.helpdesk.schemas import HelpdeskInput, HelpdeskState, HelpdeskUpdate
 from modules.workflows import workflow
 
@@ -47,6 +47,12 @@ def after_classify(state: HelpdeskState) -> Literal["answer", "acknowledge"]:
     return "answer" if state["classification"]["category"] == "platform" else "acknowledge"
 
 
+def after_propose(state: HelpdeskState) -> Literal["tool", "review"]:
+    """A guarded tool call goes to the tool node, which asks the admin; anything else to the
+    reply pause."""
+    return "tool" if state["tool_call"] is not None else "review"
+
+
 def after_review(state: HelpdeskState) -> Literal["act", "propose"]:
     """Carry out a decision; after a customer reply there is none, so propose again."""
     return "act" if state.get("decision") else "propose"
@@ -59,20 +65,24 @@ def after_act(state: HelpdeskState) -> Literal["propose", "__end__"]:
 
 @workflow("helpdesk", version=1)
 def build() -> object:
-    """Classify; answer a product question, or acknowledge anything else; then loop through
-    propose, review and act, turn by turn, until the admin closes the ticket."""
+    """Classify; answer a product question, or acknowledge anything else; then loop turn by
+    turn until the admin closes the ticket: propose either calls a guarded tool, which the tool
+    node runs only on the admin's approval before proposing again, or drafts a reply that
+    review pauses with and act sends."""
     g = helpdesk_graph()
     g.add_node("classify", classify)
     g.add_node("answer", answer)
     g.add_node("acknowledge", acknowledge)
     g.add_node("propose", propose)
+    g.add_node("tool", use_tool)
     g.add_node("review", review)
     g.add_node("act", act)
     g.add_edge(START, "classify")
     g.add_conditional_edges("classify", after_classify, ["answer", "acknowledge"])
     g.add_edge("answer", "act")
     g.add_edge("acknowledge", "propose")
-    g.add_edge("propose", "review")
+    g.add_conditional_edges("propose", after_propose, ["tool", "review"])
+    g.add_edge("tool", "propose")
     g.add_conditional_edges("review", after_review, ["act", "propose"])
     g.add_conditional_edges("act", after_act, ["propose", END])
     return g
