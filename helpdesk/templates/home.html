@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="pane" style="max-width:420px;margin:40px auto">
+  <div class="ph"><h2>Contact support</h2><span class="tag">acme support</span></div>
+  <form method="post" action="/" style="padding:16px">
+    <label for="name">Your name</label>
+    <input id="name" name="name" value="{{ customer }}" required maxlength="60" autofocus>
+    <div class="actions"><button class="primary">Continue</button></div>
+    <p class="note">There is no sign-in: the name is kept in a cookie. Anyone can open <a href="/admin"><u>the admin console</u></a>.</p>
+  </form>
+</section>
+{% endblock %}

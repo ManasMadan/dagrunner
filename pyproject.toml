@@ -28,6 +28,8 @@ dependencies = [
     "opentelemetry-instrumentation-httpx>=0.66b2",
     "opentelemetry-instrumentation-psycopg>=0.66b2",
     "jsonschema-rs>=0.30",
+    "jinja2>=3.1.6",
+    "python-multipart>=0.0.34",
 ]
 
 [tool.uv]
@@ -67,18 +69,18 @@ select = [
 max-complexity = 15
 
 [tool.ruff.lint.isort]
-known-first-party = ["core", "modules", "apps", "managers", "external", "scripts"]
+known-first-party = ["core", "modules", "apps", "managers", "external", "helpdesk", "scripts"]
 
 # Each library is banned everywhere and allowed back by folder below. A glob lifts the whole
 # rule, not one library, so tests/test_conventions.py checks the exact list per role folder.
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 sqlalchemy.msg = "Only core/database, a module's models/ and repositories/, migrations and the apps use SQLAlchemy (layering rule)."
 pika.msg = "Only core/broker and the apps use pika (layering rule)."
-fastapi.msg = "Only a module's routers/ and schemas/, the apps and external use FastAPI (layering rule)."
+fastapi.msg = "Only a module's routers/ and schemas/, the apps, external and helpdesk use FastAPI (layering rule)."
 langchain.msg = "Only modules/graph, the segment runner, modules/llm and the managers use LangChain (layering rule)."
 langchain_core.msg = "Only modules/graph, the segment runner, modules/llm and the managers use LangChain (layering rule)."
 langgraph.msg = "Only modules/graph, the segment runner, modules/llm and the managers use LangGraph (layering rule)."
-pydantic_settings.msg = "Only core/config, the apps, external and the managers read settings (layering rule)."
+pydantic_settings.msg = "Only core/config, the apps, external, helpdesk and the managers read settings (layering rule)."
 
 [tool.ruff.lint.per-file-ignores]
 # Tests start child processes from fixed argument lists they build themselves (S603), and
@@ -100,6 +102,7 @@ pydantic_settings.msg = "Only core/config, the apps, external and the managers r
 "apps/**" = ["TID251"]
 "managers/**" = ["TID251"]
 "external/**" = ["TID251"]
+"helpdesk/**" = ["TID251"]
 "migrations/**" = ["TID251"]
 "scripts/**" = ["S603", "TID251"]
 # The worker starts the segment process from the fixed command its app passes in, followed by
@@ -126,13 +129,13 @@ reportUnusedCallResult = false
 # not apply it to regular sub-packages such as langgraph.graph. The types are still read from
 # LangGraph's source and checked in full; this only drops the "stub file not found" report.
 reportMissingTypeStubs = false
-include = ["conftest.py", "core", "modules", "apps", "external", "migrations", "scripts", ".githooks", ".claude/hooks", "tests", "managers"]
+include = ["conftest.py", "core", "modules", "apps", "external", "helpdesk", "migrations", "scripts", ".githooks", ".claude/hooks", "tests", "managers"]
 # The hook folders are not packages: their modules import each other by bare name, the way
 # they run.
 extraPaths = [".githooks", ".claude/hooks"]
 
 [tool.deptry]
-known_first_party = ["core", "modules", "apps", "managers", "external", "scripts"]
+known_first_party = ["core", "modules", "apps", "managers", "external", "helpdesk", "scripts"]
 # The Claude Code hooks use the standard library only and import each other by bare name,
 # which deptry would read as missing packages.
 extend_exclude = ["\\.claude/hooks"]
@@ -142,9 +145,12 @@ extend_exclude = ["\\.claude/hooks"]
 # imported from tests and conftest.py. Excluding the tests instead would hide which
 # dependencies they need.
 DEP004 = ["pytest", "testcontainers"]
+# FastAPI imports python-multipart itself to parse the helpdesk's HTML forms; no file of ours
+# imports it by name.
+DEP002 = ["python-multipart"]
 
 [tool.pytest.ini_options]
-testpaths = ["core", "modules", "apps", "external", "scripts", ".githooks", ".claude/hooks", "tests", "managers"]
+testpaths = ["core", "modules", "apps", "external", "helpdesk", "scripts", ".githooks", ".claude/hooks", "tests", "managers"]
 pythonpath = [".", ".githooks", ".claude/hooks"]
 markers = [
     "integration: needs Docker (Postgres, RabbitMQ)",
@@ -154,7 +160,7 @@ markers = [
 addopts = "--import-mode=importlib --strict-markers -m 'not integration and not e2e and not fuzz'"
 
 [tool.coverage.run]
-source = ["core", "modules", "apps", "external", "migrations", "scripts", ".githooks", ".claude/hooks", "managers"]
+source = ["core", "modules", "apps", "external", "helpdesk", "migrations", "scripts", ".githooks", ".claude/hooks", "managers"]
 omit = ["*/tests/*"]
 branch = true
 patch = ["subprocess", "_exit"]

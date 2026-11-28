@@ -48,13 +48,14 @@ in a volume, as Postgres keeps its data.
 |---|---|
 | The API, with an example for every endpoint on `/docs` | http://localhost:8000 |
 | The simulated external service | http://localhost:8001 |
+| The helpdesk demo app (customer pages, and the admin console at `/admin`) | http://localhost:8002 |
 | Grafana (logs in Loki, traces in Tempo, metrics in Prometheus) | http://localhost:3000 |
 | The dagrunner dashboard: runs submitted, succeeded and failed, states reached, segment duration, queue wait, LLM calls, dead letters | http://localhost:3000/d/dagrunner |
 | RabbitMQ's management UI (guest / guest) | http://localhost:15672 |
 
 Every port above, and Postgres's 5432 and RabbitMQ's 5672, can move when your machine already
 uses it: set `POSTGRES_HOST_PORT`, `RABBITMQ_HOST_PORT`, `RABBITMQ_MANAGEMENT_HOST_PORT`,
-`API_HOST_PORT`, `EXTERNAL_HOST_PORT`, `GRAFANA_HOST_PORT` or `OTLP_HOST_PORT` in your shell or
+`API_HOST_PORT`, `EXTERNAL_HOST_PORT`, `HELPDESK_HOST_PORT`, `GRAFANA_HOST_PORT` or `OTLP_HOST_PORT` in your shell or
 `.env` before `make up` (`.env.example` lists them). Only the published port moves; the services
 still reach each other on the usual ports. A process you run by hand, and the demo scripts, then
 need the new port too: change `DATABASE_URL`, `RABBITMQ_URL`, `EXTERNAL_URL` or
@@ -105,6 +106,20 @@ comment. Compose overrides the hosts, `POOL` and `HEALTH_FILE` per service.
 | `EXTERNAL_HOST`, `EXTERNAL_PORT` | `127.0.0.1`, `8001` | Where the external service listens |
 | `EXTERNAL_URL` | `http://127.0.0.1:8001` | Where ticket_triage sends its replies |
 | `EXTERNAL_TIMEOUT_S` | `10.0` | How long ticket_triage waits on the external service before the send times out and retries |
+| `HELPDESK_DB_PATH` | `helpdesk.sqlite3` | The helpdesk's SQLite file: tickets, threads and the delivery keys it has seen |
+| `HELPDESK_HOST`, `HELPDESK_PORT` | `127.0.0.1`, `8002` | Where the helpdesk listens |
+| `DAGRUNNER_API_URL` | `http://127.0.0.1:8000` | Where the helpdesk reaches dagrunner's API, from its server |
+
+### The helpdesk demo app
+
+`make up` also starts a small helpdesk on port 8002 (`helpdesk/`, with its own README) that
+shows what the platform is for. A customer types a name, submits a ticket and watches its
+thread; every ticket runs as the `helpdesk` workflow. A product question is answered at once
+from a short FAQ. Anything else gets an automatic acknowledgement, then waits in the admin
+console at `/admin`, where an admin edits the drafted reply and picks Send and close, Send,
+keep open, or Reject. Each ticket's page links to the run behind it: its state, steps, history
+and approvals, as `GET /runs/{id}` shows them. There is no authentication: the customer is
+whatever name is in a cookie and `/admin` is open to anyone, because this is a local demo.
 
 ## Developer setup
 
@@ -141,7 +156,7 @@ when a check fails. Start the stack with `make up` first.
 
 ```bash
 make demo-1      # one scenario
-make demo-all    # all twelve, in order, stopping at the first failure (about 6 minutes)
+make demo-all    # all thirteen, in order, stopping at the first failure (about 6 minutes)
 ```
 
 | Demo | Scenario | What it shows |
@@ -158,6 +173,7 @@ make demo-all    # all twelve, in order, stopping at the first failure (about 6 
 | `demo-10` | Cron | With the `nightly` schedule's next fire moved three days back, the scheduler makes exactly one catch-up run, then schedules the next night |
 | `demo-11` | A node limit | Of two video runs the second waits in `ready` until the first leaves `transcode` |
 | `demo-12` | Version pinning | A version 1 run finishes without `verify` after version 2 is loaded; a new run gets version 2 |
+| `demo-13` | The helpdesk | Through the helpdesk's own HTTP API: a product question ends `answered` with the assistant's reply; a billing ticket gets an acknowledgement, waits for review, and an edited Send and close ends `closed` with the edited text; a rejected one ends `closed` with no reply |
 
 Some details of how they work, since they reach into the stack:
 

@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings
 
 from core.config import LlmSettings, Settings, get_settings, load_settings
 from external import ExternalSettings
+from helpdesk import HelpdeskSettings
 from managers.ticket_triage.settings import TriageSettings
 
 # Each process's own settings class is listed here, so `.env.example` covers it too.
@@ -17,6 +18,7 @@ ALL_SETTINGS: tuple[type[BaseSettings], ...] = (
     Settings,
     LlmSettings,
     ExternalSettings,
+    HelpdeskSettings,
     TriageSettings,
 )
 

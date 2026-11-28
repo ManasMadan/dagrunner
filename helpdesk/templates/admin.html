@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "macros.html" import pill, thread %}
+{% set view = "admin" %}
+{% block main %}
+<section class="pane">
+  <div class="ph"><h2>Admin</h2><span class="tag">support console</span></div>
+  <nav class="tabs">
+    {% for key, label, n in tabs %}<a class="{{ 'on' if key == tab }}" href="/admin?tab={{ key }}">{{ label }}<span class="n">{{ n }}</span></a>{% endfor %}
+  </nav>
+  <div class="split">
+    <div class="l">
+      {% for t in tickets %}
+      <a class="row {{ 'sel' if ticket and ticket.id == t.id }}" href="/admin/tickets/{{ t.id }}?tab={{ tab }}">
+        <div class="t">{{ t.subject }}</div>{{ pill(t.status) }}
+        <div class="m">{{ t.id }} · {{ t.customer }}</div>
+      </a>
+      {% else %}
+      <div class="empty">Nothing here.</div>
+      {% endfor %}
+    </div>
+    <div class="r">
+    {% if ticket %}
+      <div class="card"><div style="display:flex;gap:8px;align-items:center"><h3 style="margin:0;flex:1">{{ ticket.subject }}</h3>{{ pill(ticket.status) }}</div>
+        <dl class="kv"><dt>Ticket</dt><dd>{{ ticket.id }}, from {{ ticket.customer }}, {{ ticket.created_at.strftime("%Y-%m-%d %H:%M") }}</dd>
+          <dt>Category</dt><dd>{{ classification.category if classification else "…" }}</dd>
+          <dt>Severity</dt><dd>{% if classification %}<span class="{{ 'high' if classification.severity == 'high' }}">{{ classification.severity }}</span>{% else %}…{% endif %}</dd></dl></div>
+      {% if ticket.status == "awaiting_review" and waiting %}
+      <form class="card" style="border-color:var(--warn)" method="post" action="/admin/tickets/{{ ticket.id }}/decision"><h3>Review the drafted reply</h3>
+        <div class="note">The run is paused in <code>awaiting_approval</code>. Nothing reaches the customer until you choose.</div>
+        <label for="reply">Reply to send</label>
+        <textarea id="reply" name="reply" style="min-height:110px">{{ draft or "" }}</textarea>
+        <label for="admin">Your name</label><input id="admin" name="admin" value="sam" required maxlength="60" style="width:160px">
+        <div class="actions">
+          <button class="primary" name="outcome" value="closed">Send and close</button>
+          <button name="outcome" value="open">Send, keep open</button>
+          <button class="danger" name="outcome" value="reject">Reject (no reply)</button>
+        </div>
+        <div class="note" style="margin-top:6px">“Keep open” sends the reply but leaves the ticket for someone to act on, such as issuing the refund.</div>
+      </form>
+      {% elif ticket.status in ("answered", "open") %}
+      <div class="card"><h3>{{ "Answered automatically. Add to the thread if needed." if ticket.status == "answered" else "Reply on the thread" }}</h3>
+        <form method="post" action="/admin/tickets/{{ ticket.id }}/reply">
+          <textarea name="body" required placeholder="Write a reply…"></textarea>
+          <label for="admin">Your name</label><input id="admin" name="admin" value="sam" required maxlength="60" style="width:160px">
+          <div class="actions"><button class="primary">Send reply</button>
+          <button formaction="/admin/tickets/{{ ticket.id }}/close" formnovalidate>Close ticket</button></div>
+        </form>
+      </div>
+      {% elif ticket.status in ("received", "awaiting_review") %}
+      <div class="card note"><span class="dot run"></span>The workflow is running{% if run and run.current_nodes %}: {{ run.current_nodes | join(", ") }}{% elif run %}: {{ run.state }}{% endif %}…</div>
+      {% endif %}
+      {{ thread(ticket.messages) }}
+      {% if run %}
+      <div class="card"><details><summary>View run {{ run.run_id[:8] }}… ({{ run.state }})</summary>
+        <dl class="kv" style="margin:10px 0"><dt>Workflow</dt><dd>{{ run.workflow }} v{{ run.version }}</dd><dt>State</dt><dd><b>{{ run.state }}</b></dd>
+          <dt>Pool</dt><dd>{{ run.pool or "–" }}</dd><dt>Segment</dt><dd>{{ run.segment }}</dd><dt>Worker</dt><dd>{{ run.worker_id or "–" }}</dd></dl>
+        <div class="steps">
+          {% for s in run.steps %}<div class="step"><span><span class="dot {{ s.outcome }}"></span>{{ s.node }}</span><span class="note">attempt {{ s.attempt }}{% if s.error %} · {{ s.error.message }}{% endif %}</span><span class="note">{{ s.outcome }}</span></div>
+          {% else %}<span class="note">No steps yet.</span>{% endfor %}
+          {% for n in run.current_nodes %}<div class="step"><span><span class="dot run"></span>{{ n }}</span><span class="note"></span><span class="note">running</span></div>{% endfor %}
+        </div>
+        {% if run.approvals %}<label>Approvals</label><div class="hist">{% for a in run.approvals %}{{ a | tojson }}
+{% endfor %}</div>{% endif %}
+        <label>History</label><div class="hist">{% for h in run.history %}{{ h.at[11:23] }}  {{ "%-14s" | format(h.event) }} {{ h.from_state }} → {{ h.to_state }}{% if h.detail %}  {{ h.detail | tojson }}{% endif %}
+{% else %}–{% endfor %}</div>
+        <div class="note" style="margin-top:8px">This is what <code>GET /runs/{{ run.run_id }}</code> shows.</div>
+      </details></div>
+      {% endif %}
+    {% else %}
+      <div class="empty">Pick a ticket.</div>
+    {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}

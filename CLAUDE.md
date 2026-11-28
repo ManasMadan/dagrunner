@@ -24,7 +24,7 @@ One Makefile is the entry point. Run everything from the repo root.
 | `make demo-N`, `make demo-all` | The scenario scripts |
 
 `make demo-3` runs `scripts/demo/03_*.sh` against the stack `make up` started; the README
-lists all twelve.
+lists all thirteen.
 Long commands (`test-integration`, `test-e2e`, `coverage`, `up`) go in the background.
 
 ## Layout
@@ -46,8 +46,8 @@ Feature modules on a shared kernel (spec section 20); there is no `dagrunner` pa
   `segment`, `segment_server`, `setup`, `health`), wiring only; `apps/platform.py` builds the
   platform and `apps/postgres_unit_of_work.py` is the concrete unit of work every module shares
 - `managers/`: one folder per workflow (`ticket_triage`, `video_transcode`)
-- `external/` (the simulated external service), `workflows/` (each workflow's YAML and
-  `pools.yaml`), `migrations/` (Alembic)
+- `external/` (the simulated external service), `helpdesk/` (the helpdesk demo app),
+  `workflows/` (each workflow's YAML and `pools.yaml`), `migrations/` (Alembic)
 - `docker/`, `scripts/`, `docs/`, `tests/e2e/`
 - `.githooks/`, `.devcontainer/`, `.config/wt.toml`
 - `.claude/`: `settings.json`; the hooks (`guard_files`, `bash_guard`, `format_file`,

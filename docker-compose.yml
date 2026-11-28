@@ -2,8 +2,8 @@
 # service and waits until each is healthy (setup: exited 0).
 #
 # Settings come from `.env` when there is one. The values below override it where a container
-# must differ from a developer's machine: the hosts of Postgres, RabbitMQ, the external service
-# and the telemetry collector, and the per-service pool and health file.
+# must differ from a developer's machine: the hosts of Postgres, RabbitMQ, the external service,
+# the helpdesk and the telemetry collector, and the per-service pool and health file.
 
 x-app: &app
   build:
@@ -16,6 +16,7 @@ x-app: &app
     DATABASE_URL: postgresql+psycopg://dagrunner:dagrunner@postgres:5432/dagrunner
     RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
     EXTERNAL_URL: http://external:8001
+    HELPDESK_URL: http://helpdesk:8002
     OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
   restart: unless-stopped
 
@@ -162,6 +163,24 @@ services:
       retries: 5
       start_period: 10s
 
+  helpdesk:
+    <<: *app
+    command: ["python", "-m", "helpdesk"]
+    environment:
+      <<: *app-env
+      HELPDESK_HOST: 0.0.0.0
+      HELPDESK_PORT: "8002"
+      HELPDESK_DB_PATH: /data/helpdesk.sqlite3
+      DAGRUNNER_API_URL: http://api:8000
+    ports: ["${HELPDESK_HOST_PORT:-8002}:8002"]
+    volumes: ["helpdesk-data:/data"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
   lgtm:
     image: grafana/otel-lgtm:0.41.2
     # A zero sample at each counter's start, so a rate counts a series' first increment too:
@@ -181,3 +200,4 @@ volumes:
   postgres-data:
   rabbitmq-data:
   external-data:
+  helpdesk-data:

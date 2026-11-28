@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "macros.html" import pill, thread %}
+{% set view = "customer" %}
+{% block main %}
+<section class="pane">
+  <div class="ph"><h2>Customer</h2><span class="tag">acme support</span><div class="spacer"></div>
+    <span class="note">Signed in as <b>{{ customer }}</b> · <a href="/"><u>change</u></a></span></div>
+  <div class="split">
+    <div class="l">
+      <div style="padding:12px"><a class="btn primary" style="width:100%;text-align:center" href="/tickets">New ticket</a></div>
+      {% for t in tickets %}
+      <a class="row {{ 'sel' if ticket and ticket.id == t.id }}" href="/tickets/{{ t.id }}">
+        <div class="t">{{ t.subject }}</div>{{ pill(t.status, True) }}
+        <div class="m">{{ t.id }} · {{ t.created_at.strftime("%H:%M") }}</div>
+      </a>
+      {% else %}
+      <div class="empty">No tickets yet.</div>
+      {% endfor %}
+    </div>
+    <div class="r">
+    {% if ticket %}
+      <div class="card"><div style="display:flex;gap:8px;align-items:center"><h3 style="margin:0;flex:1">{{ ticket.subject }}</h3>{{ pill(ticket.status, True) }}</div>
+        <div class="note">{{ ticket.id }} · opened {{ ticket.created_at.strftime("%H:%M") }}</div></div>
+      {% if ticket.status == "received" %}<div class="card note"><span class="dot run"></span>We're reading your ticket…</div>{% endif %}
+      {{ thread(ticket.messages) }}
+    {% else %}
+      <form class="card" method="post" action="/tickets"><h3>Contact support</h3>
+        <div class="note">Try one of these, or write your own:</div>
+        <div class="samples">
+          {% for key, s in samples.items() %}<a href="/tickets?sample={{ key }}">{{ s[0] }}</a>{% endfor %}
+        </div>
+        <label for="subject">Subject</label><input id="subject" name="subject" required maxlength="120" value="{{ sample[1] if sample }}">
+        <label for="description">What's going on?</label><textarea id="description" name="description" required maxlength="2000">{{ sample[2] if sample }}</textarea>
+        <div class="actions"><button class="primary">Submit ticket</button></div>
+      </form>
+    {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}

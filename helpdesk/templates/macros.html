@@ -1,0 +1,18 @@
+{% set STATUS = {"received": "Received", "awaiting_review": "Waiting for review", "answered": "Answered", "open": "Replied, in progress", "closed": "Closed", "failed": "Something went wrong"} %}
+{% macro pill(status, customer=False) -%}
+<span class="pill s-{{ status }}">{{ "Being reviewed" if customer and status == "awaiting_review" else STATUS[status] }}</span>
+{%- endmacro %}
+{% macro thread(messages) -%}
+<div class="thread">
+{% for m in messages %}
+  {% if m.author == "system" %}
+  <div class="msg system">{{ m.body }}</div>
+  {% else %}
+  <div class="msg {{ m.author }}">
+    <div class="who"><b>{% if m.author == "customer" %}{{ m.name }}{% elif m.author == "assistant" %}Assistant (automatic){% else %}{% if m.name %}{{ m.name }} · {% endif %}Support team{% endif %}</b><span>{{ m.at.strftime("%H:%M:%S") }}</span></div>
+    <p>{{ m.body }}</p>
+  </div>
+  {% endif %}
+{% endfor %}
+</div>
+{%- endmacro %}
