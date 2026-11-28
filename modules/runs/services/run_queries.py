@@ -38,8 +38,8 @@ class RunQueries:
         with self._uow_factory() as uow:
             return uow.runs.list(filter, limit, cursor)
 
-    def dead_letters(self, filter: RunFilter, limit: int, cursor: RunId | None) -> Sequence[Run]:
-        """List failed runs newest first: the dead-letter list is the `failed` state (spec 9)."""
+    def failed_runs(self, filter: RunFilter, limit: int, cursor: RunId | None) -> Sequence[Run]:
+        """List failed runs newest first: the failed-runs list is the `failed` state (spec 9)."""
         return self.page(dataclasses.replace(filter, state=RunState.FAILED), limit, cursor)
 
     def workflows(self) -> Sequence[WorkflowSnapshot]:

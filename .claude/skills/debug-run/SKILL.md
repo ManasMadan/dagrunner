@@ -55,7 +55,7 @@ go to the logs only for what the run detail cannot say.
    | `dispatched` | no worker for the pool, or all busy | step 4 |
    | `running`, no progress | a long node, or a dead worker (recovered within 30 s as `worker_lost`) | `step_started_at`, `worker_id`, `make ps` |
    | `retry_wait` | a node failed and will retry at `retry_at` | `error` |
-   | `failed` | a permanent error or attempts used up | `error`, `GET /dead-letters` |
+   | `failed` | a permanent error or attempts used up | `error`, `GET /failed-runs` |
    | `awaiting_approval` | waiting for a human | `approval_request.payload` |
 
 6. **Act, using `available_actions`**, which lists exactly what the run allows now:

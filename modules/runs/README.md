@@ -86,13 +86,13 @@ It holds the run's values, the run machine, the transitioner and the operations 
 - `services/`, the read side. `RunQueries`, behind `RunReader`, reads what the API shows, each in
   one transaction: `detail(run_id)` is a `RunWithRecords` (the run with its steps, approvals and
   history) or `RunNotFound`; `page(filter, limit, cursor)` lists runs newest first;
-  `dead_letters(...)` is the same list for `failed` runs only, since that state is the dead-letter
+  `failed_runs(...)` is the same list for `failed` runs only, since that state is the failed-runs
   list; `workflows()` reads every registered snapshot. `available_actions(state)` says which
   `RunAction` (`approve`, `cancel`, `reject`, `replay`, in `enums/`) the run machine permits in
   a state: an action is available when one of its events may fire there, and cancel is
   `cancel` or `request_cancel`.
 - `routers/`: the run routes of spec section 17. `runs_router` (submit, list, show, cancel and
-  replay), `approvals_router`, `dead_letters_router` and `state_machines_router` (the run machine
+  replay), `approvals_router`, `failed_runs_router` and `state_machines_router` (the run machine
   as `RUN_MACHINE.describe()` gives it). Each route parses its request into a schema, calls one
   operation or query, and maps the DTO it gets back to a response schema; it is handed a
   callable that returns the operation, so the app can be built, for its OpenAPI document, with
@@ -102,8 +102,8 @@ It holds the run's values, the run machine, the transitioner and the operations 
   page has a cursor only when more come after it.
 - `schemas/`: the HTTP bodies, one pydantic model per file. In: `SubmitBody` and `ApprovalBody`.
   Out: `RunAccepted`, `RunSummary`, `RunPage`, `RunDetail` (with `ErrorView`, `StepView`,
-  `ProgressView`, `ApprovalRequestView`, `ApprovalView` and `HistoryEntry`), `DeadLetter` and
-  `DeadLetterPage` (whose errors are `ErrorSummary`, without the traceback the detail keeps).
+  `ProgressView`, `ApprovalRequestView`, `ApprovalView` and `HistoryEntry`), `FailedRun` and
+  `FailedRunPage` (whose errors are `ErrorSummary`, without the traceback the detail keeps).
   `storable_text.py` holds the text and JSON types a request may carry: no NUL character, no NaN
   or infinity, and at most 255 characters for a name that goes into an index (`ShortName`: the
   workflow, the tenant and the idempotency key). Postgres would refuse each, and a request

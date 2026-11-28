@@ -1,4 +1,4 @@
-"""Listing runs, dead letters and workflows over HTTP."""
+"""Listing runs, failed runs and workflows over HTTP."""
 
 from uuid import UUID
 
@@ -8,7 +8,7 @@ from pydantic import TypeAdapter
 
 from core.errors import BaseError
 from modules.runs import RunEvent
-from modules.runs.schemas.dead_letter_page import DeadLetterPage
+from modules.runs.schemas.failed_run_page import FailedRunPage
 from modules.runs.schemas.run_page import RunPage
 from modules.workflows.schemas.workflow_info import WorkflowInfo
 from tests.support.run_states import RunStates
@@ -25,17 +25,17 @@ def page(api: TestClient, params: Params | None = None) -> RunPage:
     return RunPage.model_validate_json(api.get("/runs", params=params).text)
 
 
-def dead(api: TestClient, params: Params | None = None) -> DeadLetterPage:
-    """One page of `GET /dead-letters`."""
-    return DeadLetterPage.model_validate_json(api.get("/dead-letters", params=params).text)
+def failed_page(api: TestClient, params: Params | None = None) -> FailedRunPage:
+    """One page of `GET /failed-runs`."""
+    return FailedRunPage.model_validate_json(api.get("/failed-runs", params=params).text)
 
 
-def ids(found: RunPage | DeadLetterPage) -> list[UUID]:
+def ids(found: RunPage | FailedRunPage) -> list[UUID]:
     """The run IDs on a page, in the order given."""
     return [item.run_id for item in found.items]
 
 
-def cursor(found: RunPage | DeadLetterPage) -> str:
+def cursor(found: RunPage | FailedRunPage) -> str:
     """The cursor of a page that has one."""
     assert found.next_cursor is not None
     return str(found.next_cursor)
@@ -76,7 +76,7 @@ def test_list_is_newest_first_with_filters_a_limit_and_a_cursor(
 def test_a_list_query_that_does_not_validate_is_422(api: TestClient, params: Params) -> None:
     """The limit is 1 to 200, the cursor a run ID and a filter text that can be stored."""
     assert api.get("/runs", params=params).status_code == 422
-    assert api.get("/dead-letters", params=params).status_code == 422
+    assert api.get("/failed-runs", params=params).status_code == 422
 
 
 def test_a_state_that_is_not_a_run_state_is_422(api: TestClient) -> None:
@@ -84,7 +84,7 @@ def test_a_state_that_is_not_a_run_state_is_422(api: TestClient) -> None:
     assert api.get("/runs", params={"state": "sleeping"}).status_code == 422
 
 
-def test_dead_letters_lists_failed_runs_with_node_attempt_and_error(
+def test_failed_runs_lists_them_with_node_attempt_and_error(
     api: TestClient, runs: RunStates
 ) -> None:
     """Only failed runs are listed, each with the node that failed and its last attempt."""
@@ -93,20 +93,20 @@ def test_dead_letters_lists_failed_runs_with_node_attempt_and_error(
     lost = runs.fire(runs.running(), RunEvent.FAIL, {"error": BaseError("worker_lost")})
     bare = runs.fire(runs.running(), RunEvent.FAIL)
     runs.running()
-    listed = dead(api)
+    listed = failed_page(api)
     assert ids(listed) == [bare.id, lost.id, failed.id]
     no_error, no_node, oldest = listed.items
     assert (oldest.workflow, oldest.node, oldest.attempt) == ("linear", "a", 3)
     assert oldest.error is not None
     assert (oldest.error.message, oldest.error.permanent) == ("boom", True)
-    assert "Traceback" not in api.get("/dead-letters").text
+    assert "Traceback" not in api.get("/failed-runs").text
     assert "Traceback" in api.get(f"/runs/{failed.id}").text
     assert (no_node.node, no_node.attempt) == (None, None)
     assert (no_error.error, no_error.node) == (None, None)
-    one = dead(api, {"limit": 1, "workflow": "linear"})
+    one = failed_page(api, {"limit": 1, "workflow": "linear"})
     assert ids(one) == [bare.id]
-    assert ids(dead(api, {"cursor": cursor(one)})) == [lost.id, failed.id]
-    assert ids(dead(api, {"tenant_id": "b"})) == []
+    assert ids(failed_page(api, {"cursor": cursor(one)})) == [lost.id, failed.id]
+    assert ids(failed_page(api, {"tenant_id": "b"})) == []
 
 
 def test_workflows_lists_versions_nodes_pools_and_schedules(api: TestClient) -> None:
@@ -127,3 +127,8 @@ def test_workflows_lists_versions_nodes_pools_and_schedules(api: TestClient) -> 
         "0 2 * * *",
         "a",
     )
+
+
+def test_the_old_dead_letters_path_is_gone(api: TestClient) -> None:
+    """The list moved to `/failed-runs`; the old name promised the queue and is not kept."""
+    assert api.get("/dead-letters").status_code == 404

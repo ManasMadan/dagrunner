@@ -140,7 +140,8 @@ There are two separate guarantees, and one window I cannot close.
   and reset when the node succeeds or the run is replayed.
 - The wait happens in Postgres (`retry_wait` with a `retry_at`), not in a sleeping worker, so it
   survives a crash, holds no worker and shows in the API.
-- A failed run is the dead-letter list (`GET /dead-letters`). `POST /runs/{id}/replay` resumes it
+- A failed run is listed by `GET /failed-runs`, which reads Postgres, not the broker's
+  `runs.dead` queue. `POST /runs/{id}/replay` resumes it
   at the failed node with its checkpoints intact, since replay exists to continue after something
   outside the run was fixed.
 - The stored error includes its traceback, and `GET /runs/{id}` returns it. I did that on purpose:

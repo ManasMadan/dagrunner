@@ -1,13 +1,13 @@
-"""What `GET /dead-letters` answers."""
+"""What `GET /failed-runs` answers."""
 
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from modules.runs.schemas.dead_letter import DeadLetter
+from modules.runs.schemas.failed_run import FailedRun
 
 
-class DeadLetterPage(BaseModel):
+class FailedRunPage(BaseModel):
     """One page of failed runs, newest first. `next_cursor` fetches the next; None ends it."""
 
     model_config = ConfigDict(
@@ -37,5 +37,5 @@ class DeadLetterPage(BaseModel):
         }
     )
 
-    items: list[DeadLetter]
+    items: list[FailedRun]
     next_cursor: UUID | None

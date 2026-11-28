@@ -2,7 +2,7 @@
 # Scenario 4: the external service fails. First it answers 503 twice and then accepts: send
 # retries with backoff and the run succeeds with one delivery. Then it fails every call: send
 # uses its five attempts, the run ends failed with the error visible and is listed in
-# /dead-letters; once the service is healthy again, a replay resumes at send and succeeds.
+# /failed-runs; once the service is healthy again, a replay resumes at send and succeeds.
 # shellcheck source=scripts/demo/lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -27,9 +27,9 @@ expect "send's attempts" "$(jq '[.steps[] | select(.node == "send")] | length' <
 expect "the node in the error" "$(jq -r .error.node <<<"$run")" send
 echo "    error: $(jq -c '.error | {type, message, permanent}' <<<"$run")"
 expect "what the run allows now" "$(jq -r '.available_actions | join(" ")' <<<"$run")" replay
-listed=$(curl -fsS "$API/dead-letters?tenant_id=$tenant" |
+listed=$(curl -fsS "$API/failed-runs?tenant_id=$tenant" |
   jq --arg id "$run_id" '[.items[] | select(.run_id == $id)] | length')
-expect "listed in /dead-letters" "$listed" 1
+expect "listed in /failed-runs" "$listed" 1
 
 say "Healing the external service and replaying the run"
 reset_faults

@@ -2,7 +2,7 @@
 
 import pytest
 
-from modules.runs.schemas.dead_letter_page import DeadLetterPage
+from modules.runs.schemas.failed_run_page import FailedRunPage
 from modules.runs.schemas.run_accepted import RunAccepted
 from modules.runs.schemas.run_detail import RunDetail
 from modules.runs.schemas.run_page import RunPage
@@ -100,7 +100,7 @@ def test_4b_a_send_that_always_fails_ends_failed_and_a_replay_succeeds(
     stack: Stack, tenant: str
 ) -> None:
     """A send that always gets 503 fails the run after its five attempts, with the error on
-    the run and on the dead-letter list; once the service recovers, a replay delivers."""
+    the run and on the failed-runs list; once the service recovers, a replay delivers."""
     stack.start_worker("1c0.5m")
     stack.set_faults(fail_next=1000, status=503)
     run_id = str(stack.submit(ticket(tenant, LOW)).run_id)
@@ -109,8 +109,8 @@ def test_4b_a_send_that_always_fails_ends_failed_and_a_replay_succeeds(
     assert run.error is not None
     assert (run.error.type, run.error.node) == ("HTTPStatusError", "send")
     assert "503" in run.error.message
-    dead = stack.api.get("/dead-letters", params={"tenant_id": tenant})
-    items = DeadLetterPage.model_validate_json(dead.content).items
+    dead = stack.api.get("/failed-runs", params={"tenant_id": tenant})
+    items = FailedRunPage.model_validate_json(dead.content).items
     assert [(str(item.run_id), item.node, item.attempt) for item in items] == [(run_id, "send", 5)]
     assert stack.deliveries(run_id) == []
     stack.reset_faults()

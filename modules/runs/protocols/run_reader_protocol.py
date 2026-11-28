@@ -21,7 +21,7 @@ class RunReader(Protocol):
         """List runs newest first, after `cursor` when one is given."""
         ...
 
-    def dead_letters(self, filter: RunFilter, limit: int, cursor: RunId | None) -> Sequence[Run]:
+    def failed_runs(self, filter: RunFilter, limit: int, cursor: RunId | None) -> Sequence[Run]:
         """List failed runs newest first; the filter's own state is ignored."""
         ...
 

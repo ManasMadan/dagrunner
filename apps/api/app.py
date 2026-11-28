@@ -9,7 +9,7 @@ from apps.api.health_router import health_router
 from apps.api.problem_handlers import install_problem_handlers
 from apps.platform import Platform
 from modules.runs.routers.approvals_router import approvals_router
-from modules.runs.routers.dead_letters_router import dead_letters_router
+from modules.runs.routers.failed_runs_router import failed_runs_router
 from modules.runs.routers.runs_router import runs_router
 from modules.runs.routers.state_machines_router import state_machines_router
 from modules.telemetry.services.trace_context import current_traceparent
@@ -38,7 +38,7 @@ def build_app(platform: Callable[[], Platform]) -> FastAPI:
         )
     )
     app.include_router(approvals_router(lambda: platform().decide))
-    app.include_router(dead_letters_router(lambda: platform().queries))
+    app.include_router(failed_runs_router(lambda: platform().queries))
     app.include_router(workflows_router(lambda: platform().queries))
     app.include_router(state_machines_router())
     app.include_router(health_router(platform))

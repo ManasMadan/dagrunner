@@ -113,7 +113,7 @@ def test_the_document_names_every_route_of_the_app() -> None:
         "POST /runs/{run_id}/approval",
         "POST /runs/{run_id}/cancel",
         "POST /runs/{run_id}/replay",
-        "GET /dead-letters",
+        "GET /failed-runs",
         "GET /workflows",
         "GET /state-machines",
         "GET /healthz",

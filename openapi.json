@@ -126,135 +126,6 @@
         "title": "ApprovalView",
         "type": "object"
       },
-      "DeadLetter": {
-        "description": "A failed run: the node that failed, the attempt it failed on and its last error.\n\n`node` and `attempt` are None when the failure was charged to no node, for example a child\nprocess that died before its first node began.",
-        "properties": {
-          "attempt": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Attempt"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ErrorSummary"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "finished_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finished At"
-          },
-          "node": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Node"
-          },
-          "run_id": {
-            "format": "uuid",
-            "title": "Run Id",
-            "type": "string"
-          },
-          "tenant_id": {
-            "title": "Tenant Id",
-            "type": "string"
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
-          },
-          "workflow": {
-            "title": "Workflow",
-            "type": "string"
-          }
-        },
-        "required": [
-          "run_id",
-          "workflow",
-          "version",
-          "tenant_id",
-          "node",
-          "attempt",
-          "error",
-          "finished_at"
-        ],
-        "title": "DeadLetter",
-        "type": "object"
-      },
-      "DeadLetterPage": {
-        "description": "One page of failed runs, newest first. `next_cursor` fetches the next; None ends it.",
-        "examples": [
-          {
-            "items": [
-              {
-                "attempt": 3,
-                "error": {
-                  "message": "503 Service Unavailable",
-                  "node": "send",
-                  "permanent": false,
-                  "type": "HTTPStatusError"
-                },
-                "finished_at": "2026-11-27T09:01:00Z",
-                "node": "send",
-                "run_id": "019a6b2e-7c1d-7f3a-9b2e-4c5d6e7f8a9b",
-                "tenant_id": "acme",
-                "version": 1,
-                "workflow": "example_workflow"
-              }
-            ]
-          }
-        ],
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/DeadLetter"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor"
-        ],
-        "title": "DeadLetterPage",
-        "type": "object"
-      },
       "ErrorSummary": {
         "description": "An error's code, message, permanence and node. The traceback is on the run's detail.",
         "properties": {
@@ -337,6 +208,135 @@
           "traceback"
         ],
         "title": "ErrorView",
+        "type": "object"
+      },
+      "FailedRun": {
+        "description": "A failed run: the node that failed, the attempt it failed on and its last error.\n\n`node` and `attempt` are None when the failure was charged to no node, for example a child\nprocess that died before its first node began.",
+        "properties": {
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "workflow": {
+            "title": "Workflow",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "workflow",
+          "version",
+          "tenant_id",
+          "node",
+          "attempt",
+          "error",
+          "finished_at"
+        ],
+        "title": "FailedRun",
+        "type": "object"
+      },
+      "FailedRunPage": {
+        "description": "One page of failed runs, newest first. `next_cursor` fetches the next; None ends it.",
+        "examples": [
+          {
+            "items": [
+              {
+                "attempt": 3,
+                "error": {
+                  "message": "503 Service Unavailable",
+                  "node": "send",
+                  "permanent": false,
+                  "type": "HTTPStatusError"
+                },
+                "finished_at": "2026-11-27T09:01:00Z",
+                "node": "send",
+                "run_id": "019a6b2e-7c1d-7f3a-9b2e-4c5d6e7f8a9b",
+                "tenant_id": "acme",
+                "version": 1,
+                "workflow": "example_workflow"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FailedRun"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "FailedRunPage",
         "type": "object"
       },
       "HistoryEntry": {
@@ -1275,10 +1275,10 @@
   },
   "openapi": "3.1.0",
   "paths": {
-    "/dead-letters": {
+    "/failed-runs": {
       "get": {
         "description": "List failed runs newest first; a replay takes one off the list.",
-        "operationId": "list_dead_letters",
+        "operationId": "list_failed_runs",
         "parameters": [
           {
             "in": "query",
@@ -1353,7 +1353,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeadLetterPage"
+                  "$ref": "#/components/schemas/FailedRunPage"
                 }
               }
             },
@@ -1433,7 +1433,7 @@
             "description": "Unprocessable Content"
           }
         },
-        "summary": "List Dead Letters",
+        "summary": "List Failed Runs",
         "tags": [
           "runs"
         ]

@@ -68,5 +68,5 @@ def test_any_other_exception_is_a_500_problem_too() -> None:
 
 def test_the_document_app_serves_no_operation() -> None:
     """The app the OpenAPI document is exported from has no platform to run anything on."""
-    response = TestClient(document_app()).get("/dead-letters")
+    response = TestClient(document_app()).get("/failed-runs")
     assert (response.status_code, response.json()["type"]) == (500, "internal_error")

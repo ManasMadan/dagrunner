@@ -1,4 +1,4 @@
-"""A failed run's last error, as the dead-letter list shows it."""
+"""A failed run's last error, as the failed-runs list shows it."""
 
 from pydantic import BaseModel
 
