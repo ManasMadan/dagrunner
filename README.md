@@ -481,8 +481,9 @@ every call writes one `llm_usage` log line with token counts, as a real call doe
 ## Real LLM mode
 
 `LLM_MODE=real` builds the model with LangChain's `init_chat_model(LLM_MODEL)`, for example
-`LLM_MODEL=anthropic:claude-fable-5-2` with `ANTHROPIC_API_KEY` set; the Anthropic provider
-package is installed. **I have not run real mode against a live API.** The mock is the tested
+`LLM_MODEL=anthropic:claude-fable-5-2` with `ANTHROPIC_API_KEY` set, or
+`LLM_MODEL=google_genai:gemini-2.5-flash` with `GOOGLE_API_KEY` set; both provider packages are
+installed. **I have not run real mode against a live API.** The mock is the tested
 path. The tests check that real mode builds the configured provider's model without making a request,
 but the prompts, the structured output and the re-ask on a bad answer have not met a real
 provider.
