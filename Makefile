@@ -64,7 +64,7 @@ test-e2e:
 	uv run pytest -m e2e
 
 # The scenario scripts of spec section 22, against the stack `make up` started. `make demo-3`
-# runs scripts/demo/03_*.sh; `make demo-all` runs all twelve in order and stops at a failure.
+# runs scripts/demo/03_*.sh; `make demo-all` runs all thirteen in order and stops at a failure.
 demo-%:
 	bash scripts/demo/$$(printf '%02d' $*)_*.sh
 
