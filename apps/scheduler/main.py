@@ -4,15 +4,16 @@ Usage: `python -m apps.scheduler.main`. It runs until SIGTERM, then closes the p
 exits 0. The scheduler never loads workflow code: firing a schedule only inserts a row.
 """
 
+import os
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from apps.platform import Platform, build_platform
 from core.config.settings import get_settings
 from core.logging import configure_logging, setup_logger
-from core.process import HealthFile, ShutdownFlag, install_sigterm_handler
+from core.process import HealthFile, ShutdownFlag, StallWatchdog, install_sigterm_handler
 from modules.dispatch import BackupAdmitDispatchJob, RepublishJob
 from modules.runs import DueRetriesJob
 from modules.schedules import CronJob, Job, SchedulerLoop
@@ -34,11 +35,22 @@ def build_jobs(platform: Platform) -> list[Job]:
     ]
 
 
-def serve(jobs: Sequence[Job], health_file: Path | None) -> None:
-    """Run the jobs until SIGTERM, touching the health file each time round."""
+def serve(
+    jobs: Sequence[Job],
+    health_file: Path | None,
+    stall_timeout_s: float,
+    exit: Callable[[int], object] = os._exit,
+) -> None:
+    """Run the jobs until SIGTERM, touching the health file each time round.
+
+    With a health file, a loop that stops touching it for `stall_timeout_s` ends the process
+    through `exit`, so Compose restarts the one scheduler every timed transition depends on.
+    """
     shutdown = ShutdownFlag()
     install_sigterm_handler(shutdown)
     health = None if health_file is None else HealthFile(health_file)
+    if health is not None:
+        StallWatchdog(health, stall_timeout_s, shutdown, exit).start()
     SchedulerLoop(jobs, time.sleep, shutdown, health).run_forever()
 
 
@@ -55,7 +67,7 @@ def main() -> int:
     platform = build_platform(settings)
     logger.info("scheduler_started")
     try:
-        serve(build_jobs(platform), settings.health_file)
+        serve(build_jobs(platform), settings.health_file, settings.stall_timeout_s)
     finally:
         platform.close()
     logger.info("scheduler_stopped")

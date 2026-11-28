@@ -57,14 +57,39 @@ def test_the_scheduler_runs_the_five_jobs_at_their_intervals(platform: Platform)
 def test_sigterm_stops_the_scheduler_and_it_touches_the_health_file(tmp_path: Path) -> None:
     """`serve` runs the loop until SIGTERM, touching the health file as it goes."""
     health = tmp_path / "health"
-    serve([SendSigterm()], health)
+    serve([SendSigterm()], health, 60)
     assert health.exists()
 
 
 @pytest.mark.usefixtures("restore_sigterm")
 def test_the_scheduler_serves_without_a_health_file() -> None:
     """With no health file configured, the loop still runs until SIGTERM."""
-    serve([SendSigterm()], None)
+    serve([SendSigterm()], None, 60)
+
+
+def test_a_scheduler_stuck_in_a_job_exits_with_1(tmp_path: Path) -> None:
+    """A job that never returns stops the loop; the process exits 1 for Compose to restart it."""
+    script = (
+        "import time\n"
+        "from pathlib import Path\n"
+        "from apps.scheduler.main import serve\n"
+        "class Stuck:\n"
+        "    name = 'stuck'\n"
+        "    interval_s = 1.0\n"
+        "    def run(self):\n"
+        "        time.sleep(60)\n"
+        f"serve([Stuck()], Path({str(tmp_path / 'alive')!r}), 0.5)\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=ROOT,
+        env=os.environ,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=STOP_S,
+    )
+    assert (done.returncode, "loop_stalled" in done.stdout) == (1, True)
 
 
 def read(platform: Platform, run: Run) -> Run:

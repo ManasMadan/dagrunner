@@ -35,7 +35,7 @@ Feature modules on a shared kernel (spec section 20); there is no `dagrunner` pa
   `types/` (`RunId`, `TenantId`, `JsonValue`), `config/` (Settings), `logging/`
   (`setup_logger`), `clock.py`, `statemachine/` (the generic machine), `database/`
   (engine, declarative base, the transaction), `broker/` (RabbitMQ client, producer,
-  consumer, topology), `process/` (shutdown flag, health file)
+  consumer, topology), `process/` (shutdown flag, health file, stall watchdog)
 - `modules/<feature>/`: `retry`, `workflows` (settings files, registry, snapshots, the
   schedules table), `runs` (runs, steps, approvals and history: the run machine, the
   transitioner, one service per operation, the run routes), `dispatch` (limit rules, admit,

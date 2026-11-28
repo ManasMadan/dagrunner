@@ -17,7 +17,7 @@ from core.broker.rabbit_client import RabbitClient
 from core.broker.rabbit_consumer import RabbitConsumer
 from core.config.settings import get_settings
 from core.logging import bind_context, configure_logging, setup_logger
-from core.process import HealthFile, ShutdownFlag, install_sigterm_handler
+from core.process import HealthFile, ShutdownFlag, StallWatchdog, install_sigterm_handler
 from modules.telemetry.services.log_processors import log_processors
 from modules.telemetry.services.setup_telemetry import setup_telemetry
 from modules.telemetry.services.trace_context import span_in_trace
@@ -47,6 +47,7 @@ def main() -> int:
     configure_logging(settings.log_level, log_processors(exporting=exporting))
     bind_context(worker_id=settings.worker_id, pool=settings.pool)
     platform = build_platform(settings)
+    health = None if settings.health_file is None else HealthFile(settings.health_file)
     # The consumer and the producer each own a connection, so closing one never closes the other.
     consumer = RabbitConsumer(
         RabbitClient(settings.rabbitmq_url.get_secret_value()), queue_for_pool(settings.pool)
@@ -66,9 +67,13 @@ def main() -> int:
         settings.pool,
         shutdown,
         lambda: read_oom_kills(MEMORY_EVENTS),
-        None if settings.health_file is None else HealthFile(settings.health_file),
+        health,
         partial(span_in_trace, "segment"),
     )
+    # A loop stuck inside one call stops touching the health file; exiting lets Compose restart
+    # the worker, which its health check alone would not.
+    if health is not None:
+        StallWatchdog(health, settings.stall_timeout_s, shutdown, os._exit).start()
     logger.info("worker_started")
     try:
         worker.run_forever()
