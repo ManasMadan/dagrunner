@@ -9,6 +9,7 @@ from core.types import RunId
 from modules.runs.enums.step_outcome import StepOutcome
 
 
+# A step holding an error is unhashable (BaseError compares by its fields); nothing hashes them.
 @dataclass(frozen=True, slots=True)
 class RunStep:
     """The record of one node having run once. One is appended each time a node finishes.

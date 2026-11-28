@@ -49,7 +49,8 @@ dedupe off the service must store every repeat.
 
 `python -m external` serves on `EXTERNAL_HOST:EXTERNAL_PORT` (default `127.0.0.1:8001`) and keeps
 its file at `EXTERNAL_DB_PATH`. These come from `ExternalSettings`, read from the environment and
-`.env` like the platform's own settings.
+`.env` like the platform's own settings. A file left by an older version has no `seq` column and
+cannot be read; delete it and the service creates a fresh one.
 
 | Name | What it is |
 | --- | --- |

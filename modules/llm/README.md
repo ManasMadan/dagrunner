@@ -30,8 +30,9 @@ reply then fails to parse.
 
 `UsageLogger` is a LangChain callback, built on the telemetry module's `Metrics`. When a call
 ends it writes an `llm_usage` line with `model`, `input_tokens` and `output_tokens`, and counts
-the call and its tokens on `dagrunner.llm.calls` and `dagrunner.llm.tokens`. It takes the run ID and node from the bound log
-context rather than as arguments, so the worker binds them once per node.
+the call and its tokens on `dagrunner.llm.calls` and `dagrunner.llm.tokens`. It takes the run
+ID and node from the bound log context rather than as arguments, so the worker binds them once
+per node.
 
 | Name | Where |
 | --- | --- |

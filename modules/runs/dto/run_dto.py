@@ -12,6 +12,7 @@ from modules.runs.enums.run_state import RunState
 from modules.runs.enums.trigger import Trigger
 
 
+# A run holding an error is unhashable (BaseError compares by its fields); nothing hashes runs.
 @dataclass(frozen=True, slots=True)
 class Run:
     """One run of a workflow, with every column of the `runs` table."""

@@ -473,7 +473,7 @@ A workflow's `schedules` list becomes one row per entry in the `schedules` table
 
 ## 15. Reliability semantics
 
-**Queue semantics.** Delivery is at least once. Messages are persistent, published with confirms to quorum queues, and acknowledged only after the outcome is in Postgres. A duplicate or stale message fails the claim and is dropped. A message that crashes a worker before the claim five times goes to the dead-letter queue.
+**Queue semantics.** Delivery is at least once. Messages are persistent, published with confirms to quorum queues, and acknowledged only after the outcome is in Postgres. A duplicate or stale message fails the claim and is dropped. A message that crashes a worker before the claim more than five times goes to the dead-letter queue: with the delivery limit at 5, it is dead-lettered on its sixth delivery.
 
 **Crash recovery.** A killed worker stops heartbeating; after 30 s the dead-worker check fails the attempt as `worker_lost` and the run retries with backoff. The next worker resumes from LangGraph's checkpoint: nodes that finished are not run again, and inside the interrupted node every task whose result was saved returns it. Only a task that finished in the moment before the crash can run again. The copy of the message RabbitMQ redelivers the moment the connection drops is dropped as stale, because the run is still `running`.
 
