@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 
 from pydantic import TypeAdapter
-from sqlalchemy import select
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from external.dto.stored_delivery_dto import JsonObject, StoredDelivery
@@ -18,13 +18,18 @@ class DeliveryRepository:
     """Deliveries in one SQLite file, which outlives the process so seen keys survive restarts.
 
     Each call opens its own session, because the web server calls in from several threads. The
-    engine behind `sessions` begins every transaction with `BEGIN IMMEDIATE` (see
+    engine begins every transaction with `BEGIN IMMEDIATE` (see
     `external_module.open_store`), and SQLite's file lock is what keeps two writers apart.
     """
 
-    def __init__(self, sessions: sessionmaker[Session]) -> None:
-        """Keep the session factory."""
-        self._sessions = sessions
+    def __init__(self, engine: Engine) -> None:
+        """Keep the engine, and a session factory on it."""
+        self._engine = engine
+        self._sessions = sessionmaker(engine)
+
+    def close(self) -> None:
+        """Close the engine's pooled connections to the file."""
+        self._engine.dispose()
 
     def save(
         self, key: str, body: JsonObject, at: datetime, *, dedupe: bool = True

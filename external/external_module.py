@@ -5,7 +5,6 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from sqlalchemy import URL, Connection, create_engine, event
-from sqlalchemy.orm import sessionmaker
 
 from core.clock import Clock
 from external.models.external_base_model import ExternalBase
@@ -37,7 +36,7 @@ def open_store(path: Path) -> DeliveryRepository:
     )
     event.listen(engine, "begin", _begin_immediate)
     ExternalBase.metadata.create_all(engine)
-    return DeliveryRepository(sessionmaker(engine))
+    return DeliveryRepository(engine)
 
 
 def create_app(store: Deliveries, clock: Clock, sleep: Callable[[float], None]) -> FastAPI:

@@ -1,4 +1,5 @@
 import threading
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
@@ -30,7 +31,8 @@ class Client:
     def __init__(self, path: Path) -> None:
         """Build the app over the store at `path`, recording sleeps instead of sleeping."""
         self.sleeps: list[float] = []
-        self.http = TestClient(create_app(open_store(path), FixedClock(), self.sleeps.append))
+        self.store = open_store(path)
+        self.http = TestClient(create_app(self.store, FixedClock(), self.sleeps.append))
 
     def post(self, key: str | None, body: dict[str, object] | None = None) -> Answer:
         """Post a delivery with this idempotency key, or with none; return status and JSON."""
@@ -49,8 +51,22 @@ class Client:
 
 
 @pytest.fixture
-def client(tmp_path: Path) -> Client:
-    return Client(tmp_path / "external.sqlite3")
+def start(tmp_path: Path) -> Iterator[Callable[[], Client]]:
+    """Start the service over one file, as often as a test asks; each store closes afterwards."""
+    clients: list[Client] = []
+
+    def start_one() -> Client:
+        clients.append(Client(tmp_path / "external.sqlite3"))
+        return clients[-1]
+
+    yield start_one
+    for started in clients:
+        started.store.close()
+
+
+@pytest.fixture
+def client(start: Callable[[], Client]) -> Client:
+    return start()
 
 
 def test_a_delivery_is_stored_and_answered_with_201(client: Client) -> None:
@@ -142,17 +158,15 @@ def test_healthz(client: Client) -> None:
     )
 
 
-def test_keys_survive_a_restart(tmp_path: Path) -> None:
-    path = tmp_path / "external.sqlite3"
-    _, first = Client(path).post("r1:send")
-    restarted = Client(path)
+def test_keys_survive_a_restart(start: Callable[[], Client]) -> None:
+    _, first = start().post("r1:send")
+    restarted = start()
     assert restarted.post("r1:send") == (200, first)
     assert len(restarted.deliveries()) == 1
 
 
-def test_fault_switches_reset_on_a_restart(tmp_path: Path) -> None:
-    path = tmp_path / "external.sqlite3"
-    Client(path).faults(fail_next=5, dedupe=False)
-    restarted = Client(path)
+def test_fault_switches_reset_on_a_restart(start: Callable[[], Client]) -> None:
+    start().faults(fail_next=5, dedupe=False)
+    restarted = start()
     assert restarted.post("r1:send")[0] == 201
     assert restarted.post("r1:send")[0] == 200
