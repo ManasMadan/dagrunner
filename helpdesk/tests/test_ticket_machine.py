@@ -5,29 +5,26 @@ from helpdesk import TICKET_MACHINE, TicketEvent, TicketStatus
 
 S = TicketStatus
 E = TicketEvent
+LIVE = (S.RECEIVED, S.AWAITING_REVIEW, S.ANSWERED, S.OPEN)
 PERMITTED = {
     (E.AWAIT_REVIEW, S.RECEIVED): S.AWAITING_REVIEW,
+    (E.AWAIT_REVIEW, S.ANSWERED): S.AWAITING_REVIEW,
+    (E.AWAIT_REVIEW, S.OPEN): S.AWAITING_REVIEW,
     (E.DELIVER_ANSWERED, S.RECEIVED): S.ANSWERED,
-    (E.DELIVER_ANSWERED, S.AWAITING_REVIEW): S.ANSWERED,
-    (E.DELIVER_OPEN, S.RECEIVED): S.OPEN,
-    (E.DELIVER_OPEN, S.AWAITING_REVIEW): S.OPEN,
-    (E.DELIVER_CLOSED, S.RECEIVED): S.CLOSED,
-    (E.DELIVER_CLOSED, S.AWAITING_REVIEW): S.CLOSED,
-    (E.REJECT, S.RECEIVED): S.CLOSED,
-    (E.REJECT, S.AWAITING_REVIEW): S.CLOSED,
-    (E.ADMIN_REPLY, S.ANSWERED): S.OPEN,
-    (E.ADMIN_REPLY, S.OPEN): S.OPEN,
-    (E.CLOSE, S.ANSWERED): S.CLOSED,
-    (E.CLOSE, S.OPEN): S.CLOSED,
-    (E.FAIL, S.RECEIVED): S.FAILED,
-    (E.FAIL, S.AWAITING_REVIEW): S.FAILED,
+    **{(E.DELIVER_OPEN, s): S.OPEN for s in LIVE},
+    **{(E.DELIVER_CLOSED, s): S.CLOSED for s in LIVE},
+    **{(E.REJECT, s): S.CLOSED for s in LIVE},
+    **{(E.FAIL, s): S.FAILED for s in LIVE},
+    (E.RETRY, S.FAILED): S.RECEIVED,
+    (E.CLOSE_FAILED, S.FAILED): S.CLOSED,
 }
 
 
-def test_a_ticket_starts_received_and_ends_closed_or_failed() -> None:
-    """New tickets are received; closed and failed are the only final statuses."""
+def test_a_ticket_starts_received_and_ends_closed() -> None:
+    """New tickets are received; closed is the only final status, since a failed one can be
+    retried or closed."""
     assert TICKET_MACHINE.initial == S.RECEIVED
-    assert TICKET_MACHINE.final_states == {S.CLOSED, S.FAILED}
+    assert TICKET_MACHINE.final_states == {S.CLOSED}
 
 
 @pytest.mark.parametrize(("event", "status"), list(PERMITTED))

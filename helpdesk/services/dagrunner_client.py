@@ -8,6 +8,7 @@ from pydantic import TypeAdapter
 from core.types import JsonObject
 from helpdesk.dto.run_snapshot_dto import RunSnapshot
 from helpdesk.errors.platform_unavailable_error import PlatformUnavailable
+from helpdesk.schemas.proposal_answer import ProposalAnswer
 from helpdesk.schemas.run_accepted_answer import RunAcceptedAnswer
 from helpdesk.schemas.run_state_answer import RunStateAnswer
 
@@ -37,11 +38,16 @@ class DagrunnerClient:
         return RunAcceptedAnswer.model_validate_json(response.content).run_id
 
     def run(self, run_id: str) -> RunSnapshot:
-        """Read the run: its state, its review payload while it waits, and all of its detail."""
+        """Read the run: its state, its review payload while it waits, read as the workflow's
+        proposal, and all of its detail."""
         response = self._send("GET", f"/runs/{run_id}")
         answer = RunStateAnswer.model_validate_json(response.content)
-        payload = None if answer.approval_request is None else answer.approval_request.payload
-        return RunSnapshot(answer.state, payload, _DETAIL.validate_json(response.content))
+        detail = _DETAIL.validate_json(response.content)
+        if answer.approval_request is None:
+            return RunSnapshot(answer.state, None, detail)
+        payload = answer.approval_request.payload
+        proposal = ProposalAnswer.model_validate(payload).dto()
+        return RunSnapshot(answer.state, payload, detail, proposal)
 
     def decide(
         self,
@@ -49,16 +55,24 @@ class DagrunnerClient:
         decision: Literal["approve", "reject"],
         decided_by: str,
         response: JsonObject | None,
+        comment: str | None = None,
     ) -> None:
-        """Approve the run with the admin's response, or reject it.
+        """Approve the run with the response, or reject it, with an optional comment.
 
-        A 409 means the run was already decided, by another admin or a second click; the page
-        that follows shows how it was decided, so there is nothing more to do.
+        A 409 means the run was already decided, by another admin, a second click or a
+        customer's reply; the page that follows shows how, so there is nothing more to do.
         """
         body: JsonObject = {"decision": decision, "decided_by": decided_by}
         if response is not None:
             body["response"] = response
+        if comment is not None:
+            body["comment"] = comment
         self._send("POST", f"/runs/{run_id}/approval", json=body, conflict_ok=True)
+
+    def replay(self, run_id: str) -> None:
+        """Replay a failed run from its checkpoint. Any refusal raises `PlatformUnavailable`,
+        so the ticket is only retried once the platform has accepted."""
+        self._send("POST", f"/runs/{run_id}/replay")
 
     def _send(
         self,

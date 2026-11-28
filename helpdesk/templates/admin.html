@@ -24,30 +24,43 @@
         <dl class="kv"><dt>Ticket</dt><dd>{{ ticket.id }}, from {{ ticket.customer }}, {{ ticket.created_at.strftime("%Y-%m-%d %H:%M") }}</dd>
           <dt>Category</dt><dd>{{ classification.category if classification else "…" }}</dd>
           <dt>Severity</dt><dd>{% if classification %}<span class="{{ 'high' if classification.severity == 'high' }}">{{ classification.severity }}</span>{% else %}…{% endif %}</dd></dl></div>
-      {% if ticket.status == "awaiting_review" and waiting %}
-      <form class="card" style="border-color:var(--warn)" method="post" action="/admin/tickets/{{ ticket.id }}/decision"><h3>Review the drafted reply</h3>
-        <div class="note">The run is paused in <code>awaiting_approval</code>. Nothing reaches the customer until you choose.</div>
-        <label for="reply">Reply to send</label>
-        <textarea id="reply" name="reply" style="min-height:110px">{{ draft or "" }}</textarea>
+      {% if proposal %}
+      {% set label = proposal.action.label if proposal.action %}
+      <form class="card" style="border-color:var(--warn)" method="post" action="/admin/tickets/{{ ticket.id }}/decision">
+        <h3>{{ "Reply to the customer" if proposal.waiting_on == "admin" else "Waiting on the customer" }}</h3>
+        <div class="note">The run is paused in <code>awaiting_approval</code>. Nothing reaches the customer and no action runs until you choose.</div>
+        {% if proposal.waiting_on == "customer" %}<div class="note">The last message is ours, so the assistant has nothing new to answer. You can still write, or close the ticket.</div>{% endif %}
+        {% if proposal.suggest_close %}<div class="note"><b>The assistant suggests closing: {{ proposal.close_reason or "" }}</b></div>{% endif %}
+        {% if proposal.action %}
+        <div class="card" style="margin-top:10px"><b>Proposed action: {{ label }}</b>
+          <dl class="kv">{% for k, v in proposal.action.args.items() %}<dt>{{ k }}</dt><dd>{{ v if v is not none else "–" }}</dd>{% endfor %}</dl>
+          <div class="note">The draft below was written for approving the {{ label }}. Edit it if you reject.</div></div>
+        {% endif %}
+        <input type="hidden" name="turn" value="{{ proposal.turn }}">
+        <label for="reply">Reply to send (leave empty to send nothing)</label>
+        <textarea id="reply" name="reply" maxlength="2000" style="min-height:110px">{{ proposal.draft or "" }}</textarea>
         <label for="admin">Your name</label><input id="admin" name="admin" value="sam" required maxlength="60" style="width:160px">
+        {% set closing = "primary" if proposal.suggest_close else "" %}
         <div class="actions">
-          <button class="primary" name="outcome" value="closed">Send and close</button>
-          <button name="outcome" value="open">Send, keep open</button>
-          <button class="danger" name="outcome" value="reject">Reject (no reply)</button>
+          {% if proposal.action %}
+          <button class="{{ closing }}" name="do" value="approve_close">Approve {{ label }} and close</button>
+          <button class="{{ '' if proposal.suggest_close else 'primary' }}" name="do" value="approve">Approve {{ label }}, keep open</button>
+          <button class="danger" name="do" value="reject_close">Reject {{ label }} and close</button>
+          <button class="danger" name="do" value="reject">Reject {{ label }}, keep open</button>
+          {% endif %}
+          <button class="{{ 'primary' if not proposal.action and not proposal.suggest_close }}" name="do" value="send">Send message</button>
+          <button class="{{ closing }}" name="do" value="send_close">Send and close</button>
+          <button name="do" value="close">Close without reply</button>
         </div>
-        <div class="note" style="margin-top:6px">“Keep open” sends the reply but leaves the ticket for someone to act on, such as issuing the refund.</div>
       </form>
-      {% elif ticket.status in ("answered", "open") %}
-      <div class="card"><h3>{{ "Answered automatically. Add to the thread if needed." if ticket.status == "answered" else "Reply on the thread" }}</h3>
-        <form method="post" action="/admin/tickets/{{ ticket.id }}/reply">
-          <textarea name="body" required placeholder="Write a reply…"></textarea>
-          <label for="admin">Your name</label><input id="admin" name="admin" value="sam" required maxlength="60" style="width:160px">
-          <div class="actions"><button class="primary">Send reply</button>
-          <button formaction="/admin/tickets/{{ ticket.id }}/close" formnovalidate>Close ticket</button></div>
-        </form>
-      </div>
-      {% elif ticket.status in ("received", "awaiting_review") %}
-      <div class="card note"><span class="dot run"></span>The workflow is running{% if run and run.current_nodes %}: {{ run.current_nodes | join(", ") }}{% elif run %}: {{ run.state }}{% endif %}…</div>
+      {% elif working %}
+      <div class="card note"><span class="dot run"></span>The assistant is working{% if run and run.current_nodes %}: {{ run.current_nodes | join(", ") }}{% elif run %}: {{ run.state }}{% endif %}…</div>
+      {% elif ticket.status == "failed" %}
+      <form class="card" style="border-color:var(--bad)" method="post" action="/admin/tickets/{{ ticket.id }}/retry"><h3>Something went wrong</h3>
+        <div class="note">Retry replays the run from its last checkpoint; an action that already landed does not land twice.</div>
+        <div class="actions"><button class="primary">Retry</button>
+          <button formaction="/admin/tickets/{{ ticket.id }}/close">Close</button></div>
+      </form>
       {% endif %}
       {{ thread(ticket.messages) }}
       {% if run %}

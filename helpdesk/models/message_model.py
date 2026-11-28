@@ -17,3 +17,4 @@ class MessageModel(HelpdeskBase):
     name: Mapped[str]
     body: Mapped[str]
     at: Mapped[str]
+    acknowledgement: Mapped[bool] = mapped_column(default=False)

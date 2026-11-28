@@ -1,17 +1,22 @@
 """Builds the helpdesk: its store over one SQLite file, and its app."""
 
+from html import escape
 from pathlib import Path
 
 from fastapi import FastAPI, Request, status
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sqlalchemy import URL, Connection, create_engine, event
 
 from core.clock import Clock
 from core.statemachine import InvalidTransition
+from helpdesk.errors.draft_unchanged_error import DraftUnchanged
+from helpdesk.errors.no_action_proposed_error import NoActionProposed
 from helpdesk.errors.no_run_error import NoRun
 from helpdesk.errors.platform_unavailable_error import PlatformUnavailable
+from helpdesk.errors.ticket_changed_error import TicketChanged
+from helpdesk.errors.ticket_finished_error import TicketFinished
 from helpdesk.errors.ticket_not_found_error import TicketNotFound
 from helpdesk.models.helpdesk_base_model import HelpdeskBase
 from helpdesk.protocols.platform_protocol import Platform
@@ -22,6 +27,7 @@ from helpdesk.routers.customer_router import customer_router
 from helpdesk.routers.deliveries_router import deliveries_router
 from helpdesk.routers.tickets_api_router import tickets_api_router
 from helpdesk.services.decide_ticket_service import DecideTicket
+from helpdesk.services.retry_ticket_service import RetryTicket
 from helpdesk.services.submit_ticket_service import SubmitTicket
 from helpdesk.services.sync_ticket_service import SyncTicket
 
@@ -31,6 +37,9 @@ ERROR_STATUS: dict[type[Exception], int] = {
     TicketNotFound: status.HTTP_404_NOT_FOUND,
     InvalidTransition: status.HTTP_409_CONFLICT,
     NoRun: status.HTTP_409_CONFLICT,
+    TicketFinished: status.HTTP_409_CONFLICT,
+    NoActionProposed: status.HTTP_422_UNPROCESSABLE_CONTENT,
+    DraftUnchanged: status.HTTP_422_UNPROCESSABLE_CONTENT,
     PlatformUnavailable: status.HTTP_503_SERVICE_UNAVAILABLE,
 }
 
@@ -69,18 +78,30 @@ def _answer_error(_: Request, error: Exception) -> PlainTextResponse:
     return PlainTextResponse(str(error), ERROR_STATUS[type(error)])
 
 
+def _answer_changed(request: Request, error: Exception) -> HTMLResponse:
+    """Answer a click on an out-of-date page with 409, and send the browser back to the
+    ticket's page (the decision's path without its last part), where the next read shows the
+    latest proposal."""
+    url = escape(request.url.path.rsplit("/", 1)[0])
+    body = f'<meta http-equiv="refresh" content="1; url={url}"><p>{escape(str(error))}.</p>'
+    return HTMLResponse(body, status.HTTP_409_CONFLICT)
+
+
 def create_app(store: Tickets, platform: Platform, clock: Clock) -> FastAPI:
     """Build the app over a store and a platform client, with the clock passed in."""
     app = FastAPI(title="dagrunner helpdesk")
     templates = _templates()
     sync = SyncTicket(store, platform, clock)
     submit = SubmitTicket(store, platform, clock)
-    app.include_router(customer_router(store, submit, sync, templates))
-    app.include_router(admin_router(store, sync, DecideTicket(store, platform), clock, templates))
+    decide = DecideTicket(store, platform)
+    retry = RetryTicket(store, platform, clock)
+    app.include_router(customer_router(store, submit, sync, clock, templates))
+    app.include_router(admin_router(store, sync, decide, retry, clock, templates))
     app.include_router(deliveries_router(store, clock))
     app.include_router(tickets_api_router(store, sync))
     for error in ERROR_STATUS:
         app.add_exception_handler(error, _answer_error)
+    app.add_exception_handler(TicketChanged, _answer_changed)
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:

@@ -7,10 +7,12 @@ import pytest
 
 from core.statemachine import InvalidTransition
 from helpdesk import (
+    ActionTaken,
     Author,
     DeliveryRequest,
     Message,
     TicketEvent,
+    TicketFinished,
     TicketNotFound,
     TicketStatus,
 )
@@ -79,11 +81,11 @@ def test_fire_on_a_ticket_that_moved_on_changes_nothing(store: TicketRepository)
 
 
 def test_fire_refuses_an_event_the_machine_does_not_permit(store: TicketRepository) -> None:
-    """Closing a ticket nobody has answered raises InvalidTransition and stores nothing."""
+    """Closing a ticket that has not failed raises InvalidTransition and stores nothing."""
     store.create("ana", "a", "a", AT)
     note = Message(Author.SYSTEM, "", "x", AT)
     with pytest.raises(InvalidTransition):
-        store.fire("T-1001", TicketEvent.CLOSE, TicketStatus.RECEIVED, AT, note)
+        store.fire("T-1001", TicketEvent.CLOSE_FAILED, TicketStatus.RECEIVED, AT, note)
     assert len(store.get("T-1001").messages) == 1
 
 
@@ -101,33 +103,67 @@ def test_an_acknowledgement_adds_an_assistant_message_and_keeps_the_status(
     )
     ticket = store.get("T-1001")
     assert ticket.status == TicketStatus.RECEIVED
-    assert ticket.messages[-1] == Message(Author.ASSISTANT, "", "Got it.", LATER)
+    assert ticket.messages[-1] == Message(Author.ASSISTANT, "", "Got it.", LATER, True)
 
 
 @pytest.mark.parametrize(
-    ("resolution", "status", "author", "name"),
+    ("resolution", "by", "status", "author", "name"),
     [
-        ("answered", TicketStatus.ANSWERED, Author.ASSISTANT, ""),
-        ("open", TicketStatus.OPEN, Author.ADMIN, "sam"),
-        ("closed", TicketStatus.CLOSED, Author.ADMIN, "sam"),
+        ("answered", None, TicketStatus.ANSWERED, Author.ASSISTANT, ""),
+        ("open", "sam", TicketStatus.OPEN, Author.ADMIN, "sam"),
+        ("open", None, TicketStatus.OPEN, Author.ASSISTANT, ""),
     ],
 )
 def test_a_reply_moves_the_ticket_by_its_resolution(
-    store: TicketRepository, resolution: str, status: TicketStatus, author: Author, name: str
+    store: TicketRepository,
+    resolution: str,
+    by: str | None,
+    status: TicketStatus,
+    author: Author,
+    name: str,
 ) -> None:
-    """An automatic answer is the assistant's; an approved reply is the admin's."""
+    """A reply nobody decided is the assistant's; a decided one is the admin's, by name."""
     store.create("ana", "a", "a", AT)
-    store.deliver("r1:send", reply(resolution), LATER)
+    store.deliver("r1:send", reply(resolution, by), LATER)
     ticket = store.get("T-1001")
     assert ticket.status == status
     assert ticket.messages[-1] == Message(author, name, "Here you go.", LATER)
 
 
-def test_a_reply_with_no_approver_has_an_empty_name(store: TicketRepository) -> None:
-    """decided_by is optional; the message then has no name."""
+def test_a_closing_reply_with_an_action_adds_three_messages_in_order(
+    store: TicketRepository,
+) -> None:
+    """The action note, the reply and the closing note land in one step."""
     store.create("ana", "a", "a", AT)
-    store.deliver("r1:send", reply("closed", None), AT)
-    assert store.get("T-1001").messages[-1].name == ""
+    action = ActionTaken("issue_refund", "refund", "d-1")
+    request = DeliveryRequest("T-1001", "reply", "Refunded.", "closed", "sam", action)
+    store.deliver("r1:act:1", request, LATER)
+    ticket = store.get("T-1001")
+    assert ticket.status == TicketStatus.CLOSED
+    assert ticket.messages[1:] == (
+        Message(Author.SYSTEM, "", "Action taken: refund (reference d-1).", LATER),
+        Message(Author.ADMIN, "sam", "Refunded.", LATER),
+        Message(Author.SYSTEM, "", "Ticket closed.", LATER),
+    )
+
+
+def test_a_reply_with_no_text_only_moves_the_ticket(store: TicketRepository) -> None:
+    """Keep open with an empty box adds no message."""
+    store.create("ana", "a", "a", AT)
+    store.deliver("r1:act:1", DeliveryRequest("T-1001", "reply", None, "open", "sam"), AT)
+    ticket = store.get("T-1001")
+    assert (ticket.status, len(ticket.messages)) == (TicketStatus.OPEN, 1)
+
+
+def test_a_message_lands_only_on_a_live_ticket(store: TicketRepository) -> None:
+    """A customer reply is added to a live ticket and refused on a closed one."""
+    store.create("ana", "a", "a", AT)
+    message = Message(Author.CUSTOMER, "ana", "More", LATER)
+    ticket = store.add_message("T-1001", message)
+    assert (ticket.messages[-1], ticket.updated_at) == (message, LATER)
+    store.deliver("r1:act:1", reply("closed"), AT)
+    with pytest.raises(TicketFinished):
+        store.add_message("T-1001", message)
 
 
 def test_a_repeated_key_is_a_duplicate_and_changes_nothing(store: TicketRepository) -> None:
@@ -137,7 +173,7 @@ def test_a_repeated_key_is_a_duplicate_and_changes_nothing(store: TicketReposito
     again, duplicate = store.deliver("r1:send", reply("open"), LATER)
     assert (again, duplicate) == (first, True)
     ticket = store.get("T-1001")
-    assert (ticket.status, len(ticket.messages)) == (TicketStatus.CLOSED, 2)
+    assert (ticket.status, len(ticket.messages)) == (TicketStatus.CLOSED, 3)
 
 
 def test_a_delivery_to_an_unknown_ticket_is_not_found(store: TicketRepository) -> None:
@@ -152,7 +188,7 @@ def test_a_reply_the_status_refuses_stores_nothing(store: TicketRepository) -> N
     store.deliver("r1:send", reply("closed"), AT)
     with pytest.raises(InvalidTransition):
         store.deliver("r2:send", reply("open"), AT)
-    assert len(store.get("T-1001").messages) == 2
+    assert len(store.get("T-1001").messages) == 3
 
 
 def test_tickets_survive_reopening_the_file(tmp_path: Path) -> None:
@@ -180,4 +216,4 @@ def test_concurrent_deliveries_of_one_key_apply_once(store: TicketRepository) ->
     with ThreadPoolExecutor(8) as pool:
         duplicates = list(pool.map(deliver, range(8)))
     assert duplicates.count(False) == 1
-    assert len(store.get("T-1001").messages) == 2
+    assert len(store.get("T-1001").messages) == 3

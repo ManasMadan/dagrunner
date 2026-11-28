@@ -4,12 +4,13 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
+from core.types import JsonObject
 from helpdesk.dto.ticket_dto import Ticket
 from helpdesk.schemas.message_answer import MessageAnswer
 
 
 class TicketAnswer(BaseModel):
-    """A ticket with its status, its run and its thread."""
+    """A ticket with its status, its run, its thread and the proposal its run waits with."""
 
     id: str
     customer: str
@@ -20,10 +21,11 @@ class TicketAnswer(BaseModel):
     created_at: datetime
     updated_at: datetime
     messages: list[MessageAnswer]
+    proposal: JsonObject | None
 
     @classmethod
-    def of(cls, ticket: Ticket) -> TicketAnswer:
-        """Build the answer from a ticket."""
+    def of(cls, ticket: Ticket, proposal: JsonObject | None) -> TicketAnswer:
+        """Build the answer from a ticket and the proposal its run waits with, if any."""
         return cls(
             id=ticket.id,
             customer=ticket.customer,
@@ -37,4 +39,5 @@ class TicketAnswer(BaseModel):
                 MessageAnswer(author=m.author, name=m.name, body=m.body, at=m.at)
                 for m in ticket.messages
             ],
+            proposal=proposal,
         )

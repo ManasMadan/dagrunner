@@ -2,63 +2,21 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import TypeAdapter
 
-from core.types import JsonObject
 from helpdesk import TicketStatus
-from helpdesk.helpdesk_module import create_app
 from helpdesk.repositories.ticket_repository import TicketRepository
-from helpdesk.tests.conftest import FakePlatform, FixedClock
+from helpdesk.tests.conftest import (
+    JSON_OBJECT,
+    FakePlatform,
+    deliver,
+    proposal,
+    sign_in,
+    submit,
+    waiting,
+)
 
-JSON_OBJECT = TypeAdapter(dict[str, object])
-REVIEW: JsonObject = {
-    "draft": "We will refund you.",
-    "classification": {"category": "billing", "severity": "high"},
-}
-
-
-@pytest.fixture
-def http(store: TicketRepository, platform: FakePlatform) -> TestClient:
-    """A browser on the app, not signed in yet; redirects are not followed."""
-    return TestClient(create_app(store, platform, FixedClock()), follow_redirects=False)
-
-
-def sign_in(http: TestClient, name: str = "ana") -> None:
-    """Sign in as `name`."""
-    response = http.post("/", data={"name": name})
-    assert (response.status_code, response.headers["location"]) == (303, "/tickets")
-
-
-def submit(http: TestClient, subject: str = "Refund", description: str = "Charged twice") -> str:
-    """Submit a ticket as the signed-in customer and return its ID."""
-    response = http.post("/tickets", data={"subject": subject, "description": description})
-    assert response.status_code == 303
-    return response.headers["location"].removeprefix("/tickets/")
-
-
-def deliver(http: TestClient, key: str, **fields: object) -> tuple[int, dict[str, object]]:
-    """Post a delivery with this key; return status and JSON."""
-    body = {
-        "ticket_id": "T-1001",
-        "kind": "reply",
-        "body": "Hi",
-        "resolution": "closed",
-        "decided_by": "sam",
-    } | fields
-    response = http.post("/deliveries", json=body, headers={"Idempotency-Key": key})
-    # An error the app's handlers answer is plain text, not JSON.
-    if response.headers["content-type"] != "application/json":
-        return response.status_code, {"error": response.text}
-    return response.status_code, JSON_OBJECT.validate_json(response.content)
-
-
-def waiting(http: TestClient, platform: FakePlatform) -> str:
-    """A billing ticket whose run waits for review."""
-    sign_in(http)
-    ticket_id = submit(http)
-    platform.states[f"run-{ticket_id}"] = "awaiting_approval"
-    platform.payloads[f"run-{ticket_id}"] = REVIEW
-    return ticket_id
+ACK = {"kind": "acknowledgement", "resolution": None, "decided_by": None}
+ACTION = {"tool": "issue_refund", "label": "refund", "reference": "d-1"}
 
 
 def test_home_asks_for_a_name(http: TestClient) -> None:
@@ -147,104 +105,28 @@ def test_another_customers_ticket_is_not_found(http: TestClient) -> None:
 
 
 def test_a_waiting_run_puts_the_ticket_in_review(http: TestClient, platform: FakePlatform) -> None:
-    """Reading the ticket syncs it from the run: the customer sees it being reviewed."""
+    """Reading the ticket syncs it from the run: the customer sees it waiting for the team,
+    with a reply box and no reload."""
     waiting(http, platform)
     page = http.get("/tickets/T-1001").text
-    assert "Being reviewed" in page
+    assert "Waiting for our team" in page
+    assert 'action="/tickets/T-1001/reply"' in page
+    assert 'http-equiv="refresh"' not in page
 
 
 def test_the_admin_queue_lists_tickets_by_tab(http: TestClient, platform: FakePlatform) -> None:
-    """The review tab holds the waiting ticket; the counts cover every tab."""
+    """The reply tab holds the waiting ticket; the counts cover every tab; the list reloads
+    only while a new ticket is being read."""
     waiting(http, platform)
     page = http.get("/admin").text
-    assert 'Needs review<span class="n">1</span>' in page
+    assert 'Needs reply<span class="n">1</span>' in page
     assert 'All<span class="n">1</span>' in page
     assert "/admin/tickets/T-1001?tab=review" in page
-    assert 'http-equiv="refresh"' in page
-    assert "Nothing here." in http.get("/admin?tab=closed").text
-    assert "Needs review" in http.get("/admin?tab=nope").text
-
-
-def test_the_admin_ticket_shows_the_draft_and_the_three_outcomes(
-    http: TestClient, platform: FakePlatform
-) -> None:
-    """The review card has the editable draft, the classification and no refresh."""
-    waiting(http, platform)
-    page = http.get("/admin/tickets/T-1001").text
-    assert "We will refund you.</textarea>" in page
-    assert "billing" in page
-    assert 'class="high"' in page
-    for outcome in ("closed", "open", "reject"):
-        assert f'name="outcome" value="{outcome}"' in page
     assert 'http-equiv="refresh"' not in page
-    assert "View run run-T-10" in page
-
-
-def test_send_and_close_approves_with_the_edited_reply(
-    http: TestClient, platform: FakePlatform
-) -> None:
-    """The approval carries the edited reply and the resolution; the page then waits for send."""
-    waiting(http, platform)
-    response = http.post(
-        "/admin/tickets/T-1001/decision",
-        data={"outcome": "closed", "reply": " Refunded. ", "admin": "sam"},
-    )
-    assert (response.status_code, response.headers["location"]) == (303, "/admin/tickets/T-1001")
-    assert platform.decisions == [
-        ("run-T-1001", "approve", "sam", {"reply": "Refunded.", "resolution": "closed"})
-    ]
-    page = http.get("/admin/tickets/T-1001").text
-    assert "The workflow is running: ready" in page
-    assert "billing" in page
-    assert "Refunded." in page
-    assert 'http-equiv="refresh"' in page
-
-
-def test_reject_closes_the_ticket_with_no_reply(
-    http: TestClient, platform: FakePlatform, store: TicketRepository
-) -> None:
-    """A rejection reaches the run; the next read closes the ticket with a note."""
-    waiting(http, platform)
-    http.get("/tickets/T-1001")
-    http.post("/admin/tickets/T-1001/decision", data={"outcome": "reject", "admin": "sam"})
-    assert platform.decisions == [("run-T-1001", "reject", "sam", None)]
-    http.get("/admin/tickets/T-1001")
-    ticket = store.get("T-1001")
-    assert ticket.status == TicketStatus.CLOSED
-    assert ticket.messages[-1].body == "This ticket was closed without a reply."
-
-
-def test_a_send_with_an_empty_reply_is_refused(http: TestClient, platform: FakePlatform) -> None:
-    """Sending needs some text; nothing reaches the run."""
-    waiting(http, platform)
-    response = http.post(
-        "/admin/tickets/T-1001/decision", data={"outcome": "open", "reply": "  ", "admin": "sam"}
-    )
-    assert response.status_code == 422
-    assert platform.decisions == []
-
-
-def test_a_decision_with_dagrunner_down_is_503(http: TestClient, platform: FakePlatform) -> None:
-    """The admin is told dagrunner is unavailable."""
-    waiting(http, platform)
-    platform.down = True
-    response = http.post(
-        "/admin/tickets/T-1001/decision", data={"outcome": "open", "reply": "x", "admin": "sam"}
-    )
-    assert response.status_code == 503
-    assert "connection refused" in response.text
-
-
-def test_deciding_a_ticket_with_no_run_is_409(http: TestClient, platform: FakePlatform) -> None:
-    """A ticket whose submit failed has nothing to decide."""
-    platform.down = True
-    sign_in(http)
+    assert "Nothing here." in http.get("/admin?tab=closed").text
+    assert "Needs reply" in http.get("/admin?tab=nope").text
     submit(http)
-    platform.down = False
-    response = http.post(
-        "/admin/tickets/T-1001/decision", data={"outcome": "reject", "admin": "sam"}
-    )
-    assert response.status_code == 409
+    assert 'http-equiv="refresh"' in http.get("/admin?tab=progress").text
 
 
 def test_a_failed_run_fails_the_ticket(http: TestClient, platform: FakePlatform) -> None:
@@ -275,34 +157,8 @@ def test_a_running_run_shows_its_current_node(http: TestClient, platform: FakePl
     submit(http)
     platform.states["run-T-1001"] = "running"
     page = http.get("/admin/tickets/T-1001").text
-    assert "The workflow is running: classify" in page
-
-
-def test_an_answered_ticket_takes_an_admin_reply_and_a_close(
-    http: TestClient, store: TicketRepository
-) -> None:
-    """An admin reply makes an answered ticket open; closing it adds a note."""
-    sign_in(http)
-    submit(http, "How do I export my data?", "CSV please")
-    assert deliver(http, "r:send", resolution="answered", decided_by=None)[0] == 200
-    page = http.get("/admin/tickets/T-1001").text
-    assert "Answered automatically. Add to the thread if needed." in page
-    assert "Assistant (automatic)" in page
-    response = http.post("/admin/tickets/T-1001/reply", data={"body": "Also JSON.", "admin": "jo"})
-    assert response.status_code == 303
-    assert store.get("T-1001").status == TicketStatus.OPEN
-    assert "jo · Support team" in http.get("/admin/tickets/T-1001").text
-    assert "Reply on the thread" in http.get("/admin/tickets/T-1001").text
-    http.post("/admin/tickets/T-1001/close")
-    ticket = store.get("T-1001")
-    assert (ticket.status, ticket.messages[-1].body) == (TicketStatus.CLOSED, "Ticket closed.")
-
-
-def test_closing_a_ticket_nobody_answered_is_409(http: TestClient) -> None:
-    """The machine refuses the close and the app answers 409."""
-    sign_in(http)
-    submit(http)
-    assert http.post("/admin/tickets/T-1001/close").status_code == 409
+    assert "The assistant is working: classify" in page
+    assert 'http-equiv="refresh"' in page
 
 
 def test_an_unknown_admin_ticket_is_404(http: TestClient) -> None:
@@ -330,12 +186,28 @@ def test_an_acknowledgement_delivery_lands_once(http: TestClient) -> None:
 def test_a_reply_delivery_closes_the_ticket_as_the_admin(
     http: TestClient, platform: FakePlatform
 ) -> None:
-    """An approved reply is the admin's, under their name, and closes the ticket."""
+    """An admin's reply is theirs, under their name, and closes the ticket with a note; the
+    customer can no longer reply."""
     waiting(http, platform)
-    deliver(http, "r:send", body="Refunded.")
+    deliver(http, "r:act:1", body="Refunded.")
     page = http.get("/tickets/T-1001").text
     assert "sam · Support team" in page
     assert "Closed" in page
+    assert "Ticket closed." in page
+    assert "/reply" not in page
+
+
+def test_a_delivery_with_an_action_and_no_text_notes_the_action(
+    http: TestClient, store: TicketRepository
+) -> None:
+    """The action becomes a system note, a null body adds no message, and the ticket is open."""
+    sign_in(http)
+    submit(http)
+    code, _ = deliver(http, "r:act:1", body=None, resolution="open", action=ACTION)
+    assert code == 200
+    ticket = store.get("T-1001")
+    assert ticket.status == TicketStatus.OPEN
+    assert [m.body for m in ticket.messages[1:]] == ["Action taken: refund (reference d-1)."]
 
 
 @pytest.mark.parametrize(
@@ -344,7 +216,10 @@ def test_a_reply_delivery_closes_the_ticket_as_the_admin(
         ({"ticket_id": "T-9"}, 404),
         ({"resolution": None}, 422),
         ({"kind": "acknowledgement"}, 422),
+        (ACK | {"body": None}, 422),
+        (ACK | {"action": ACTION}, 422),
         ({"body": ""}, 422),
+        ({"action": ACTION | {"reference": ""}}, 422),
         ({"extra": 1}, 422),
     ],
 )
@@ -391,7 +266,19 @@ def test_the_json_view_shows_the_synced_ticket(http: TestClient, platform: FakeP
             "at": "2026-11-28T12:00:00Z",
         }
     ]
+    assert answer["proposal"] == proposal()
     assert http.get("/api/tickets/T-9").status_code == 404
+
+
+def test_the_json_view_has_no_proposal_while_the_run_works(
+    http: TestClient, platform: FakePlatform
+) -> None:
+    """A run that is not paused, or out of reach, gives no proposal."""
+    sign_in(http)
+    submit(http)
+    assert JSON_OBJECT.validate_json(http.get("/api/tickets/T-1001").content)["proposal"] is None
+    platform.down = True
+    assert JSON_OBJECT.validate_json(http.get("/api/tickets/T-1001").content)["proposal"] is None
 
 
 def test_healthz(http: TestClient) -> None:

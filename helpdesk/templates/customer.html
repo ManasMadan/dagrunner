@@ -23,6 +23,12 @@
         <div class="note">{{ ticket.id }} · opened {{ ticket.created_at.strftime("%H:%M") }}</div></div>
       {% if ticket.status == "received" %}<div class="card note"><span class="dot run"></span>We're reading your ticket…</div>{% endif %}
       {{ thread(ticket.messages) }}
+      {% if ticket.status in ("received", "awaiting_review", "answered", "open") %}
+      <form class="card" method="post" action="/tickets/{{ ticket.id }}/reply"><h3>Reply</h3>
+        <textarea name="body" required maxlength="2000" placeholder="Write a reply…"></textarea>
+        <div class="actions"><button class="primary">Send reply</button></div>
+      </form>
+      {% endif %}
     {% else %}
       <form class="card" method="post" action="/tickets"><h3>Contact support</h3>
         <div class="note">Try one of these, or write your own:</div>

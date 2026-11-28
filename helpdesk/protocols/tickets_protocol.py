@@ -43,6 +43,10 @@ class Tickets(Protocol):
         is returned as it is."""
         ...
 
+    def add_message(self, ticket_id: str, message: Message) -> Ticket:
+        """Add a message to a live ticket's thread, or raise `TicketFinished`."""
+        ...
+
     def deliver(self, key: str, request: DeliveryRequest, at: datetime) -> tuple[Delivery, bool]:
         """Apply a delivery once per key; return it, and whether it was a duplicate."""
         ...

@@ -7,12 +7,15 @@ from fastapi import APIRouter, Cookie, Depends, Form, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
+from core.clock import Clock
+from helpdesk.dto.message_dto import Message
 from helpdesk.dto.ticket_dto import Ticket
+from helpdesk.enums.author import Author
+from helpdesk.enums.ticket_status import TicketStatus
 from helpdesk.errors.ticket_not_found_error import TicketNotFound
 from helpdesk.protocols.submit_ticket_protocol import TicketSubmitter
 from helpdesk.protocols.sync_ticket_protocol import TicketSyncer
 from helpdesk.protocols.tickets_protocol import Tickets
-from helpdesk.services.sync_ticket_service import IN_FLIGHT
 
 COOKIE = "customer"
 # The sample tickets the form offers, one per path through the workflow.
@@ -46,7 +49,11 @@ type Customer = Annotated[str | None, Depends(_customer)]
 
 
 def customer_router(
-    store: Tickets, submit: TicketSubmitter, sync: TicketSyncer, templates: Jinja2Templates
+    store: Tickets,
+    submit: TicketSubmitter,
+    sync: TicketSyncer,
+    clock: Clock,
+    templates: Jinja2Templates,
 ) -> APIRouter:
     """Build the customer's pages. The name in a cookie is the only identity: this is a demo."""
     router = APIRouter()
@@ -55,7 +62,7 @@ def customer_router(
         request: Request, customer: str, selected: Ticket | None, sample: str | None
     ) -> HTMLResponse:
         """The customer's list of tickets beside one ticket, or beside the submit form."""
-        tickets = sync.in_flight(store.list(customer))
+        tickets = sync.live(store.list(customer))
         return templates.TemplateResponse(
             request,
             "customer.html",
@@ -65,7 +72,7 @@ def customer_router(
                 "ticket": selected,
                 "samples": SAMPLES,
                 "sample": SAMPLES.get(sample or ""),
-                "refresh": selected is not None and selected.status in IN_FLIGHT,
+                "refresh": selected is not None and selected.status == TicketStatus.RECEIVED,
             },
         )
 
@@ -105,10 +112,29 @@ def customer_router(
         """One of the customer's tickets; another customer's is not found."""
         if not customer:
             return RedirectResponse("/", status.HTTP_303_SEE_OTHER)
-        found = store.get(ticket_id)
-        if found.customer != customer:
-            raise TicketNotFound(ticket_id)
-        found, _ = sync.execute(found)
+        found, _ = sync.execute(_own(store, ticket_id, customer))
         return page(request, customer, found, None)
 
+    @router.post("/tickets/{ticket_id}/reply")
+    def reply(
+        ticket_id: str,
+        body: Annotated[str, Form(min_length=1, max_length=2000)],
+        customer: Customer = None,
+    ) -> Response:
+        """Add the customer's reply to a live ticket, and let its run see it at once."""
+        if not customer:
+            return RedirectResponse("/", status.HTTP_303_SEE_OTHER)
+        _own(store, ticket_id, customer)
+        message = Message(Author.CUSTOMER, customer, body.strip(), clock.now())
+        sync.execute(store.add_message(ticket_id, message))
+        return RedirectResponse(f"/tickets/{ticket_id}", status.HTTP_303_SEE_OTHER)
+
     return router
+
+
+def _own(store: Tickets, ticket_id: str, customer: str) -> Ticket:
+    """The customer's own ticket; another customer's is not found."""
+    found = store.get(ticket_id)
+    if found.customer != customer:
+        raise TicketNotFound(ticket_id)
+    return found

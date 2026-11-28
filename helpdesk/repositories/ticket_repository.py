@@ -14,8 +14,9 @@ from helpdesk.dto.ticket_dto import Ticket
 from helpdesk.enums.author import Author
 from helpdesk.enums.ticket_event import TicketEvent
 from helpdesk.enums.ticket_status import TicketStatus
+from helpdesk.errors.ticket_finished_error import TicketFinished
 from helpdesk.errors.ticket_not_found_error import TicketNotFound
-from helpdesk.machines.ticket_machine import TICKET_MACHINE
+from helpdesk.machines.ticket_machine import LIVE, TICKET_MACHINE
 from helpdesk.models.message_model import MessageModel
 from helpdesk.models.ticket_delivery_model import TicketDeliveryModel
 from helpdesk.models.ticket_model import TicketModel
@@ -113,10 +114,22 @@ class TicketRepository:
             session.flush()
             return _ticket(session, row)
 
+    def add_message(self, ticket_id: str, message: Message) -> Ticket:
+        """Add a message to a live ticket's thread; a closed or failed one raises
+        `TicketFinished` and takes nothing."""
+        with self._sessions.begin() as session:
+            row = _row(session, ticket_id)
+            if row.status not in LIVE:
+                raise TicketFinished(ticket_id, row.status)
+            row.updated_at = message.at.isoformat()
+            session.add(_message_row(ticket_id, message))
+            session.flush()
+            return _ticket(session, row)
+
     def deliver(self, key: str, request: DeliveryRequest, at: datetime) -> tuple[Delivery, bool]:
         """Apply a delivery once per key; return it, and whether it was a duplicate.
 
-        The lookup of the key, the message, the status change and the record of the key are one
+        The lookup of the key, the messages, the status change and the record of the key are one
         transaction, so a crash part way leaves nothing behind and the retry applies it whole.
         An unknown ticket raises `TicketNotFound`; a reply the ticket's status does not permit
         raises `InvalidTransition`, and nothing is stored.
@@ -126,11 +139,12 @@ class TicketRepository:
             if seen is not None:
                 return _delivery(seen), True
             row = _row(session, request.ticket_id)
-            if request.kind == "reply" and request.resolution is not None:
+            for message in _delivered_messages(request, at):
+                session.add(_message_row(row.id, message))
+            if request.resolution is not None:
                 current = TicketStatus(row.status)
                 row.status = TICKET_MACHINE.target(DELIVER_EVENT[request.resolution], current)
                 row.updated_at = at.isoformat()
-            session.add(_message_row(row.id, _delivered_message(request, at)))
             record = TicketDeliveryModel(
                 key=key,
                 id=str(uuid.uuid7()),
@@ -142,12 +156,25 @@ class TicketRepository:
             return _delivery(record), False
 
 
-def _delivered_message(request: DeliveryRequest, at: datetime) -> Message:
-    """The thread message a delivery adds: the assistant's for an acknowledgement or an
-    automatic answer, the approving admin's otherwise."""
-    if request.kind == "acknowledgement" or request.resolution == "answered":
-        return Message(Author.ASSISTANT, "", request.body, at)
-    return Message(Author.ADMIN, request.decided_by or "", request.body, at)
+def _delivered_messages(request: DeliveryRequest, at: datetime) -> list[Message]:
+    """The thread messages a delivery adds, in order: a note of the action it ran, its text
+    (the assistant's when nobody decided it, marked when it is the acknowledgement, else the
+    admin's under their name), and a note
+    when it closes the ticket."""
+    messages: list[Message] = []
+    if request.action is not None:
+        action = request.action
+        note = f"Action taken: {action.label} (reference {action.reference})."
+        messages.append(Message(Author.SYSTEM, "", note, at))
+    if request.body is not None:
+        ack = request.kind == "acknowledgement"
+        if request.decided_by is None:
+            messages.append(Message(Author.ASSISTANT, "", request.body, at, ack))
+        else:
+            messages.append(Message(Author.ADMIN, request.decided_by, request.body, at))
+    if request.resolution == "closed":
+        messages.append(Message(Author.SYSTEM, "", "Ticket closed.", at))
+    return messages
 
 
 def _row(session: Session, ticket_id: str) -> TicketModel:
@@ -166,6 +193,7 @@ def _message_row(ticket_id: str, message: Message) -> MessageModel:
         name=message.name,
         body=message.body,
         at=message.at.isoformat(),
+        acknowledgement=message.acknowledgement,
     )
 
 
@@ -184,7 +212,9 @@ def _ticket(session: Session, row: TicketModel) -> Ticket:
         created_at=datetime.fromisoformat(row.created_at),
         updated_at=datetime.fromisoformat(row.updated_at),
         messages=tuple(
-            Message(Author(m.author), m.name, m.body, datetime.fromisoformat(m.at))
+            Message(
+                Author(m.author), m.name, m.body, datetime.fromisoformat(m.at), m.acknowledgement
+            )
             for m in messages
         ),
     )

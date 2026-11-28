@@ -6,7 +6,7 @@ import httpx
 import pytest
 from pydantic import TypeAdapter
 
-from helpdesk import PlatformUnavailable
+from helpdesk import PlatformUnavailable, Proposal, ProposedAction
 from helpdesk.services.dagrunner_client import DagrunnerClient
 
 BODY = TypeAdapter(dict[str, object])
@@ -18,6 +18,16 @@ ACCEPTED = {
     "version": 1,
     "tenant_id": "acme",
     "created_at": "2026-11-28T12:00:00Z",
+}
+PAYLOAD = {
+    "turn": 1,
+    "waiting_on": "admin",
+    "customer_messages": 1,
+    "classification": {"category": "billing"},
+    "draft": "Thanks",
+    "action": {"tool": "issue_refund", "label": "refund", "args": {"reason": "twice"}},
+    "suggest_close": False,
+    "close_reason": None,
 }
 DETAIL = {
     "run_id": RUN_ID,
@@ -40,7 +50,7 @@ DETAIL = {
     "retry_at": None,
     "approval_request": {
         "node": "review",
-        "payload": {"draft": "Thanks", "classification": {"category": "billing"}},
+        "payload": PAYLOAD,
         "requested_at": "2026-11-28T12:00:04Z",
     },
     "steps": [],
@@ -71,6 +81,8 @@ class FakeDagrunner:
             return httpx.Response(200, json=DETAIL)
         if request.method == "POST" and path == f"/runs/{RUN_ID}/approval":
             return httpx.Response(self.approval_status, json=SUMMARY | {"state": "ready"})
+        if request.method == "POST" and path == f"/runs/{RUN_ID}/replay":
+            return httpx.Response(self.approval_status, json=SUMMARY | {"state": "queued"})
         return httpx.Response(404, json={"type": "not_found"})
 
 
@@ -93,11 +105,22 @@ def test_submit_starts_a_helpdesk_run_keyed_on_the_ticket() -> None:
     }
 
 
-def test_run_reads_the_state_the_review_payload_and_the_detail() -> None:
-    """The snapshot carries the state, the waiting review's payload and the whole detail."""
+def test_run_reads_the_state_the_proposal_and_the_detail() -> None:
+    """The snapshot carries the state, the waiting review's payload read as a proposal, and the
+    whole detail."""
     run = client(FakeDagrunner()).run(RUN_ID)
     assert run.state == "awaiting_approval"
-    assert run.approval_payload == {"draft": "Thanks", "classification": {"category": "billing"}}
+    assert run.approval_payload == PAYLOAD
+    assert run.proposal == Proposal(
+        turn=1,
+        waiting_on="admin",
+        customer_messages=1,
+        classification={"category": "billing"},
+        draft="Thanks",
+        action=ProposedAction("issue_refund", "refund", {"reason": "twice"}),
+        suggest_close=False,
+        close_reason=None,
+    )
     assert run.detail == DETAIL
 
 
@@ -122,6 +145,30 @@ def test_approve_sends_the_response() -> None:
         "decided_by": "sam",
         "response": {"reply": "Done", "resolution": "open"},
     }
+
+
+def test_a_comment_is_sent_when_given() -> None:
+    """The helpdesk's own resume says why in the approval's comment."""
+    fake = FakeDagrunner()
+    client(fake).decide(RUN_ID, "approve", "helpdesk", {"type": "x"}, comment="customer replied")
+    assert BODY.validate_json(fake.requests[0].content) == {
+        "decision": "approve",
+        "decided_by": "helpdesk",
+        "response": {"type": "x"},
+        "comment": "customer replied",
+    }
+
+
+def test_replay_posts_to_the_run() -> None:
+    """A retry replays the run; a refusal, even a 409, is PlatformUnavailable."""
+    fake = FakeDagrunner()
+    client(fake).replay(RUN_ID)
+    assert (fake.requests[0].method, fake.requests[0].url.path) == (
+        "POST",
+        f"/runs/{RUN_ID}/replay",
+    )
+    with pytest.raises(PlatformUnavailable, match="409"):
+        client(FakeDagrunner(status=409)).replay(RUN_ID)
 
 
 def test_reject_sends_no_response() -> None:

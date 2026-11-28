@@ -13,8 +13,9 @@ def tickets_api_router(store: Tickets, sync: TicketSyncer) -> APIRouter:
 
     @router.get("/api/tickets/{ticket_id}")
     def get_ticket(ticket_id: str) -> TicketAnswer:
-        """The ticket in step with its run, with its thread."""
-        ticket, _ = sync.execute(store.get(ticket_id))
-        return TicketAnswer.of(ticket)
+        """The ticket in step with its run, with its thread and the waiting proposal, so a
+        script can read the turn and the action."""
+        ticket, run = sync.execute(store.get(ticket_id))
+        return TicketAnswer.of(ticket, None if run is None else run.approval_payload)
 
     return router
