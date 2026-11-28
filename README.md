@@ -82,6 +82,7 @@ comment. Compose overrides the hosts, `POOL` and `HEALTH_FILE` per service.
 | `HEARTBEAT_INTERVAL_S` | `5` | Seconds between a worker's heartbeats |
 | `HEARTBEAT_TIMEOUT_S` | `30` | Seconds without a heartbeat before a worker is presumed dead |
 | `CANCEL_GRACE_S` | `5` | Seconds a cancelled segment gets before it is killed |
+| `SEGMENT_LAUNCHER` | `preloaded` | `preloaded` forks each segment from a warm segment server; `subprocess` starts a fresh Python per segment, about 3 s slower |
 | `DEFAULT_NODE_TIMEOUT_S` | `300` | A node's timeout when its workflow sets none |
 | `DEFAULT_RETRY_MAX_ATTEMPTS` | `3` | Attempts per node when its workflow sets none |
 | `DEFAULT_RETRY_INITIAL_DELAY_S` | `1` | The first retry delay |
@@ -524,12 +525,12 @@ manager.
   effect is covered only by its idempotency key.
 - Nodes that run in the same step must share a pool, and a node with a concurrency limit runs
   alone in its step.
-- Every segment is a new child process, and starting Python with LangGraph and LangChain
-  imported takes about three seconds; a queue hop adds milliseconds on top. A run pays that once
-  per segment, and a new segment starts wherever the pool changes or a node with a concurrency
-  limit comes next. A mock ticket is two segments (`send` has a limit), so it takes about six
-  seconds end to end on an idle stack, and a graph that alternates pools on every node pays the
-  start-up on each.
+- A new segment starts wherever the pool changes or a node with a concurrency limit comes next,
+  and each costs a queue hop and a fork. Segments are forked from a segment server that has
+  LangGraph, LangChain and the platform imported, so a segment no longer spends about 3 s
+  starting Python; its own set-up (the database, the checkpointer, the managers) still takes a
+  few hundred milliseconds. A mock ticket is two segments (`send` has a limit), and a graph
+  that alternates pools on every node pays that set-up on each.
 - Stopping before a node relies on LangGraph's run-time `interrupt_before`, which is documented
   for stepping through a graph. Contract tests pin its behaviour, and a LangGraph upgrade must
   pass them.

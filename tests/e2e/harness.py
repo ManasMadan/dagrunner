@@ -324,21 +324,26 @@ def _stop(procs: list[Proc]) -> None:
 
 
 def _kill_tree(proc: Proc) -> None:
-    """SIGKILL a process and the process group of every child it has.
+    """SIGKILL a process and the process group of every descendant it has.
 
-    A worker starts each segment as a session of its own, so killing the worker alone leaves
-    the segment running until it notices. The process is frozen first, so it cannot start a
-    child between the look for children and the kill, and the children are found while they
-    are still its own.
+    A worker forks each segment from its segment server, and both lead sessions of their own,
+    so killing the worker alone leaves the segment running until it notices. The worker is
+    frozen first, so it cannot ask for a segment between the look for descendants and the
+    kill, and they are found while they are still in its tree.
     """
     proc.popen.send_signal(signal.SIGSTOP)
     pgrep = shutil.which("pgrep")
     assert pgrep is not None, "pgrep is not on PATH"
-    children = subprocess.run(
-        [pgrep, "-P", str(proc.popen.pid)], capture_output=True, text=True, check=False
-    ).stdout.split()
+    descendants: list[str] = []
+    parents = [str(proc.popen.pid)]
+    while parents:
+        found = subprocess.run(
+            [pgrep, "-P", ",".join(parents)], capture_output=True, text=True, check=False
+        ).stdout.split()
+        descendants += found
+        parents = found
     proc.popen.kill()
     proc.popen.wait()
-    for child in children:
+    for child in descendants:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(int(child), signal.SIGKILL)

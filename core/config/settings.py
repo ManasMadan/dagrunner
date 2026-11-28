@@ -5,7 +5,7 @@ import re
 import socket
 from functools import cache
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 from uuid import uuid4
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     heartbeat_interval_s: float = Field(default=5.0, gt=0)
     heartbeat_timeout_s: float = Field(default=30.0, gt=0)
     cancel_grace_s: float = Field(default=5.0, gt=0)
+    # `preloaded` forks each segment from a server that has the heavy modules imported;
+    # `subprocess` starts a fresh Python for each, which costs about 3 s more per segment.
+    segment_launcher: Literal["preloaded", "subprocess"] = "preloaded"
     default_node_timeout_s: float = Field(default=300.0, gt=0)
     default_retry_max_attempts: int = Field(default=3, gt=0)
     default_retry_initial_delay_s: float = Field(default=1.0, gt=0)

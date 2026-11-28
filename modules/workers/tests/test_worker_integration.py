@@ -52,7 +52,9 @@ def wait_for(platform: Platform, run: Run, state: RunState) -> Run:
 
 
 @contextmanager
-def workers(platform: Platform, folder: Path, *pools: str) -> Generator[None]:
+def workers(
+    platform: Platform, folder: Path, *pools: str, launcher: str = "preloaded"
+) -> Generator[None]:
     """Run `python -m apps.worker.main` for each pool, then stop each with SIGTERM.
 
     Each must exit 0 once it has handed back what it held, and must have kept its health file.
@@ -65,6 +67,7 @@ def workers(platform: Platform, folder: Path, *pools: str) -> Generator[None]:
             "DATABASE_URL": settings.database_url.get_secret_value(),
             "RABBITMQ_URL": settings.rabbitmq_url.get_secret_value(),
             "POOL": pool,
+            "SEGMENT_LAUNCHER": launcher,
             "MANAGERS_PACKAGE": SAMPLE_MANAGERS,
             "FAULTS": "",
             "HEALTH_FILE": str(health),
@@ -88,10 +91,16 @@ def workers(platform: Platform, folder: Path, *pools: str) -> Generator[None]:
     assert all(health.exists() for _, health in started)
 
 
-def test_two_workers_carry_a_run_across_two_pools(platform: Platform, tmp_path: Path) -> None:
-    """split on 1c0.5m, heavy on 2c2m, publish on 1c0.5m: three segments, two hand-offs."""
+@pytest.mark.parametrize("launcher", ["preloaded", "subprocess"])
+def test_two_workers_carry_a_run_across_two_pools(
+    platform: Platform, tmp_path: Path, launcher: str
+) -> None:
+    """split on 1c0.5m, heavy on 2c2m, publish on 1c0.5m: three segments, two hand-offs.
+
+    Both ways of starting a segment carry it: forked from a segment server, or a fresh Python.
+    """
     run = submit(platform, "two_pools")
-    with workers(platform, tmp_path, "1c0.5m", "2c2m"):
+    with workers(platform, tmp_path, "1c0.5m", "2c2m", launcher=launcher):
         done = wait_for(platform, run, RunState.SUCCEEDED)
     assert events(platform, run) == [
         "admit",

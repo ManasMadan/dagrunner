@@ -78,6 +78,7 @@ def test_defaults(settings: SettingsBuilder) -> None:
         "heartbeat_interval_s": 5.0,
         "heartbeat_timeout_s": 30.0,
         "cancel_grace_s": 5.0,
+        "segment_launcher": "preloaded",
         "default_node_timeout_s": 300.0,
         "default_retry_max_attempts": 3,
         "default_retry_initial_delay_s": 1.0,
