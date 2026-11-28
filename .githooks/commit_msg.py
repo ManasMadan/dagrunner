@@ -39,6 +39,7 @@ SCOPES = MODULES | {
     "migrations",
     "tests",
     "external",
+    "helpdesk",
     "managers",
 }
 MAX_FIRST_LINE = 100
