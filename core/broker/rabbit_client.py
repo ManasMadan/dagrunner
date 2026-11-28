@@ -22,6 +22,10 @@ HEADERS = TypeAdapter(dict[str, object])
 INT = TypeAdapter(int)
 # The errors after which a fresh connection and channel can succeed where the old ones failed.
 LOST = (AMQPConnectionError, ChannelWrongStateError, ChannelClosed)
+# A passive declare the broker answers by closing the channel names a queue that is missing
+# (404); a fresh connection would get the same answer, so `depth` retries only a lost one. The
+# closed channel is reopened by the next call that retries.
+CONNECTION_LOST = (AMQPConnectionError, ChannelWrongStateError)
 
 
 class RabbitClient:
@@ -29,9 +33,10 @@ class RabbitClient:
 
     A blocking connection sends heartbeats only while one of its calls runs, so a producer
     that sits idle is dropped by the broker. `publish` and `depth` therefore reopen the
-    connection and try once more when it was lost. A consumer's connection is not reopened:
-    its subscription and delivery tags die with the channel, so a lost connection surfaces as
-    `BrokerUnavailable` and the worker starts over. No pika exception leaves this class.
+    connection and try once more when it was lost; `depth` on a missing queue fails at once.
+    A consumer's connection is not reopened: its subscription and delivery tags die with the
+    channel, so a lost connection surfaces as `BrokerUnavailable` and the worker starts over.
+    No pika exception leaves this class.
 
     pika is not thread-safe, so every call holds a lock. It is reentrant because a message
     callback, which runs inside `process`, may reject its own message.
@@ -62,7 +67,7 @@ class RabbitClient:
         self._run(
             lambda: self._channel.basic_publish("", queue, body, properties, mandatory=True),
             f"publishing to {queue!r}",
-            retry=True,
+            retry=LOST,
             error=PublishFailed,
         )
 
@@ -71,7 +76,7 @@ class RabbitClient:
         frame = self._run(
             lambda: self._channel.queue_declare(queue, passive=True),
             f"reading the depth of {queue!r}",
-            retry=True,
+            retry=CONNECTION_LOST,
             error=BrokerError,
         )
         return INT.validate_python(frame.method.message_count, strict=True)
@@ -121,21 +126,26 @@ class RabbitClient:
         action: Callable[[], T],
         doing: str,
         *,
-        retry: bool = False,
+        retry: tuple[type[AMQPError], ...] = (),
         error: type[BrokerError] = BrokerUnavailable,
     ) -> T:
-        """Run one pika call under the lock and turn any pika error into a `BrokerError`."""
+        """Run one pika call under the lock and turn any pika error into a `BrokerError`.
+
+        After one of the `retry` errors it reopens the connection and runs the call once more.
+        """
         with self._lock:
             try:
-                return self._with_one_reconnect(action) if retry else action()
+                return self._with_one_reconnect(action, retry) if retry else action()
             except AMQPError as failure:
                 raise error(f"{doing} failed: {failure!r}") from failure
 
-    def _with_one_reconnect[T](self, action: Callable[[], T]) -> T:
-        """Run `action`; if the connection or channel was lost, reopen both and run it again."""
+    def _with_one_reconnect[T](
+        self, action: Callable[[], T], lost: tuple[type[AMQPError], ...]
+    ) -> T:
+        """Run `action`; after one of the `lost` errors, reopen both and run it again."""
         try:
             return action()
-        except LOST:
+        except lost:
             self._close_if_open()
             self._connection, self._channel = self._open()
             return action()

@@ -129,7 +129,7 @@ def test_a_malformed_body_is_dead_lettered_and_receive_returns_none(
     assert settled_depth(rabbit.producer, DEAD_QUEUE, 1) == 1
     [line] = capsys.readouterr().out.splitlines()
     logged = LOG_LINE.validate_json(line)
-    assert logged["level"] == "warning"
+    assert (logged["event"], logged["level"]) == ("malformed_message_dead_lettered", "warning")
     assert logged["body"] == "b'not a run message'"
     assert isinstance(logged["delivery_tag"], int)
 

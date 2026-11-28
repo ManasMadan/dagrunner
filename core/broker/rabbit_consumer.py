@@ -59,7 +59,7 @@ class RabbitConsumer:
             message = decode(body)
         except MalformedMessage:
             logger.warning(
-                "malformed message dead-lettered",
+                "malformed_message_dead_lettered",
                 delivery_tag=tag,
                 body=repr(body[:SHOWN_BODY_BYTES]),
             )

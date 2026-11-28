@@ -2,6 +2,7 @@
 
 import time
 
+import pika
 import pytest
 from testcontainers.community.rabbitmq import RabbitMqContainer
 
@@ -38,17 +39,29 @@ def test_an_idle_producer_reconnects_and_publishes(rabbit: Rabbit) -> None:
 
 
 @pytest.mark.integration
-def test_the_depth_of_a_missing_queue_fails_and_the_client_keeps_working(rabbit: Rabbit) -> None:
-    """The broker closes the channel on a missing queue; the client opens a new one."""
+def test_the_depth_of_a_missing_queue_fails_and_the_client_keeps_working(
+    rabbit: Rabbit, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A missing queue fails at once without a reconnect; the next call opens a new channel."""
+    opened: list[object] = []
+    connect = pika.BlockingConnection
+
+    def counting(parameters: pika.URLParameters) -> pika.BlockingConnection:
+        opened.append(parameters)
+        return connect(parameters)
+
+    monkeypatch.setattr(pika, "BlockingConnection", counting)
     with pytest.raises(BrokerError, match=r"runs\.nowhere"):
         rabbit.client.depth("runs.nowhere")
+    assert opened == []
 
     rabbit.producer.publish(QUEUE, RunMessage(new_run_id()))
     assert rabbit.producer.depth(QUEUE) == 1
+    assert len(opened) == 1
 
 
 @pytest.mark.integration
-def test_a_dropped_connection_surfaces_from_receive_as_a_queue_error(
+def test_a_dropped_connection_surfaces_from_receive_as_a_broker_error(
     rabbit: Rabbit, rabbitmq: RabbitMqContainer
 ) -> None:
     """A worker learns the broker went away from a `BrokerError`, never a pika exception."""

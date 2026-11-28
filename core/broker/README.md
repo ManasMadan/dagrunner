@@ -32,10 +32,12 @@ failure is a `BrokerError`.
   one blocking connection with one channel in publisher-confirm mode, and it narrows what pika
   hands back. Every call holds a lock, because pika is not thread-safe. A blocking connection
   only sends heartbeats while one of its calls runs, so the broker drops a producer that sits
-  idle; `publish` and `depth` reopen the connection and try once more when it was lost. A
-  consumer's connection is not reopened, because its subscription and delivery tags die with
-  it: `receive`, `keepalive`, `ack` and `reject` raise `BrokerUnavailable` and the worker starts
-  over. `close` is safe to call twice.
+  idle; `publish` and `depth` reopen the connection and try once more when it was lost.
+  `depth` on a missing queue raises `BrokerError` at once, since a retry would get the same
+  answer, and the next call reopens the channel the broker closed. A consumer's connection is
+  not reopened, because its subscription and delivery tags die with it: `receive`,
+  `keepalive`, `ack` and `reject` raise `BrokerUnavailable` and the worker starts over.
+  `close` is safe to call twice.
 - `RabbitProducer(client)` (`rabbit_producer.py`) publishes persistent messages through the
   default exchange with `mandatory=True`, so a message no queue would take fails instead of
   vanishing. The W3C `traceparent` travels as a message header.
@@ -60,6 +62,10 @@ a moment after the reject, not within it.
 
 The consumer timeout must outlast the longest segment a worker runs, or the broker closes the
 channel of a worker that is still busy. It is set per queue so it can differ by pool.
+
+A quorum queue's arguments are fixed once it exists. Changing `delivery_limit` or
+`consumer_timeout_s` after the queues are declared makes setup fail with `PRECONDITION_FAILED`;
+delete the queue first, and its messages with it, then run setup again.
 
 Run the integration tests with `make test-integration`. Each test gets a fresh vhost on one
 broker for the session (`rabbit_url` in the root `conftest.py`); `tests/support/rabbit.py`
