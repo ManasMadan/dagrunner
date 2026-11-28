@@ -114,6 +114,32 @@ def test_a_bad_workflow_file_fails_setup_with_the_reason(
     assert stored(environment["DATABASE_URL"]) == ([], [])
 
 
+def test_a_pool_named_dead_fails_setup_before_registering(
+    environment: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A pool whose queue would be the dead-letter queue exits 1 as `invalid_file`."""
+    (tmp_path / "pools.yaml").write_text("pools: {dead: {cpu: '1', memory: 1Gi}}\n")
+    monkeypatch.setenv("WORKFLOWS_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    assert main([]) == 1
+    out = capsys.readouterr().out
+    assert ("setup_failed" in out, "invalid_file" in out) == (True, True)
+    assert stored(environment["DATABASE_URL"]) == ([], [])
+
+
+def test_a_broker_that_cannot_be_reached_fails_setup_with_the_reason(
+    environment: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A broker failure while declaring the queues exits 1 with a logged reason."""
+    monkeypatch.setenv("RABBITMQ_URL", "amqp://guest:guest@127.0.0.1:1/%2F?connection_attempts=1")
+    get_settings.cache_clear()
+    assert main([]) == 1
+    assert "setup_failed" in capsys.readouterr().out
+
+
 def test_a_manager_that_does_not_import_fails_setup(
     environment: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

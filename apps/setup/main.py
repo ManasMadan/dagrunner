@@ -4,8 +4,8 @@ Usage: `python -m apps.setup.main [--also PATH]…`. In order, it migrates our t
 creates LangGraph's checkpoint tables, imports the managers and registers the settings files
 directly inside the workflows folder (plus each `--also` file), and declares the queues of
 every pool. Each step is safe to run again. It exits 0 when everything is ready and 1, with
-the reason logged, when a manager does not import or a file cannot be registered; any other
-failure ends it with a traceback and exit code 1, as Python does.
+the reason logged, when a manager does not import, a file cannot be registered or the broker
+refuses the queues; any other failure ends it with a traceback and exit code 1, as Python does.
 """
 
 import argparse
@@ -110,10 +110,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     try:
         pools = register(settings, args.also)
+        declare(settings, pools)
     except BaseError as exc:
         logger.error("setup_failed", error=exc.message)
         return 1
-    declare(settings, pools)
     logger.info("setup_done", pools=pools)
     return 0
 

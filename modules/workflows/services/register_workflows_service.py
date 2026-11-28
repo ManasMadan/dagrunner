@@ -55,7 +55,8 @@ class RegisterWorkflows:
         """Register every file and return their snapshots, in the order of the files.
 
         Raises `RegistrationError`: any code `build_snapshot` raises, `no_graph` when no graph is
-        registered for a file's name and version, and `changed_without_version_bump` when the
+        registered for a file's name and version, `not_a_graph` when its builder raises or
+        returns something that is not a graph, and `changed_without_version_bump` when the
         stored snapshot of that version differs.
         """
         with self._uow_factory() as uow:
@@ -85,7 +86,13 @@ class RegisterWorkflows:
             builder = self._get_builder(file.name, file.version)
         except WorkflowVersionNotAvailable as exc:
             raise RegistrationError("no_graph", f"{path}: {exc.message}") from exc
-        snapshot = build_snapshot(file, self._shape_of(builder()), self._pools, self._defaults)
+        try:
+            shape = self._shape_of(builder())
+        # A builder is a manager's code, so it may raise anything; setup reports it as the
+        # file's fault rather than crashing with a traceback.
+        except Exception as exc:
+            raise RegistrationError("not_a_graph", f"{path}: {exc!r}") from exc
+        snapshot = build_snapshot(file, shape, self._pools, self._defaults)
         stored = uow.workflows.get(snapshot.name, snapshot.version)
         if stored is None:
             uow.workflows.insert(snapshot, self._clock.now())

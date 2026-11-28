@@ -56,7 +56,8 @@ Public names, all importable from `modules.workflows`:
 - `RegisterWorkflows(uow_factory, pools, defaults, clock, get_builder, shape_of)` with
   `execute(files)`, built on the process's registry by `workflows_module.build_register_workflows`.
   For each file it finds the graph (`no_graph` when none is registered for that name and
-  version), builds the snapshot from the graph's shape and stores it. A stored snapshot with
+  version, `not_a_graph` when the builder raises or its result is not a graph), builds the
+  snapshot from the graph's shape and stores it. A stored snapshot with
   the same content hash is a no-op; a different one is `changed_without_version_bump`, and
   since the content hash covers the graph hash, a changed graph counts too. Then it makes the
   latest version's schedules the live ones for each workflow it touched: entries the latest

@@ -19,6 +19,7 @@ def test_pools_file() -> None:
         "pools: {a: {cpu: lots, memory: 1Gi}}",
         "pools: [",
         "- just a list",
+        "pools: {dead: {cpu: '1', memory: 1Gi}}",
     ],
 )
 def test_a_bad_pools_file_is_refused(tmp_path: Path, text: str) -> None:

@@ -140,6 +140,30 @@ def test_a_file_with_no_graph_for_its_version_fails(
         assert list(uow.workflows.all()) == []  # one transaction: the good file is not kept
 
 
+def _raises() -> object:
+    """A builder whose manager code fails."""
+    message = "the manager's builder failed"
+    raise RuntimeError(message)
+
+
+@pytest.mark.parametrize(
+    ("builder", "said"), [(_raises, "builder failed"), (lambda: "a string", "StateGraph")]
+)
+def test_a_builder_that_raises_or_returns_no_graph_fails(
+    uow_factory: Factory, clock: FakeClock, builder: Callable[[], object], said: str
+) -> None:
+    """Whatever the builder does wrong is `not_a_graph`, naming the file, and nothing is stored."""
+    register = RegisterWorkflows(
+        uow_factory, POOLS, DEFAULTS, clock, lambda _name, _version: builder, shape_of
+    )
+    with pytest.raises(RegistrationError) as error:
+        register.execute([LINEAR])
+    assert (error.value.code, str(LINEAR) in error.value.detail) == ("not_a_graph", True)
+    assert said in error.value.detail
+    with uow_factory() as uow:
+        assert list(uow.workflows.all()) == []
+
+
 def test_a_new_version_replaces_the_schedules_and_keeps_the_old_snapshot(
     uow_factory: Factory, clock: FakeClock
 ) -> None:

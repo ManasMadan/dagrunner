@@ -15,6 +15,7 @@ type RegistrationCode = Literal[
     "step_spans_pools",
     "limited_node_not_alone",
     "no_graph",
+    "not_a_graph",
     "changed_without_version_bump",
 ]
 

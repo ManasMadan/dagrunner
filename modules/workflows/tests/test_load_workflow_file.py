@@ -71,6 +71,8 @@ def test_only_name_and_version_are_required(tmp_path: Path) -> None:
         EXAMPLE_YAML.replace("version: 1", "version: true"),
         EXAMPLE_YAML.replace("version: 1", "version: '1'"),
         "name: [",
+        "name: bare\nversion: 1\nconcurrency: {}\n",
+        "name: bare\nversion: 1\nnodes: {a: {concurrency: {}}}\n",
     ],
 )
 def test_a_bad_file_is_refused(tmp_path: Path, text: str) -> None:
