@@ -23,7 +23,7 @@ from core.database.engine import create_engine_for
 from core.logging import bind_context, configure_logging, setup_logger
 from core.types import RunId
 from modules.graph.services.checkpointer import open_checkpointer
-from modules.retry import DefaultErrorClassifier
+from modules.retry.retry_module import build_error_classifier
 from modules.telemetry.services.build_metrics import build_metrics
 from modules.telemetry.services.log_processors import log_processors
 from modules.telemetry.services.node_tracer import NodeTracer
@@ -90,7 +90,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             runner = SegmentRunner(
                 make_uow_factory(engine),
                 saver,
-                DefaultErrorClassifier(),
+                build_error_classifier(),
                 clock,
                 settings.fault_set,
                 os._exit,

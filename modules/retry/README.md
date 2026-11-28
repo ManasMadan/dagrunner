@@ -30,6 +30,16 @@ The message keeps its last `MESSAGE_LIMIT_BYTES` (2 KB) and the traceback its la
 Lone surrogates are written as backslash escapes, and an exception whose `__str__` fails gets a
 placeholder message.
 
+**`ProviderErrorClassifier`** (`services/provider_error_classifier.py`) wraps another classifier
+and can only make its result permanent. An LLM provider's SDK raises its own exception classes,
+which the default classifier does not know and so retries; what the Anthropic and OpenAI SDKs'
+errors share is an integer `status_code`. When the exception or an explicit cause carries 400,
+401, 403, 404 or 422 (a bad request, a bad key, no access, an unknown model, a refused input),
+the result becomes permanent. Any other status (408, 409, 429, 5xx) and an error with no status
+(a dropped connection, a timeout) keep retrying. It marks a copy, so the raised error is left as
+it was. `build_error_classifier()` in `retry_module.py` chains the two, and the segment app uses
+it.
+
 **`ExponentialBackoff`** (`services/exponential_backoff.py`) decides whether to retry and how
 long to wait. `attempt` is the number of the attempt that just failed, counting from 1, and
 attempts are counted per node. It retries when the error is not permanent and
@@ -47,10 +57,11 @@ and the app passes `random.random`.
 | --- | --- |
 | `RetrySettings`, `RetryDecision` | the settings a node retries with and the policy's answer, in `dto/` |
 | `RetryPolicy`, `ErrorClassifier` | the protocols, in `protocols/` |
-| `ExponentialBackoff`, `DefaultErrorClassifier` | the policy and the classifier, in `services/` |
+| `ExponentialBackoff`, `DefaultErrorClassifier`, `ProviderErrorClassifier` | the policy and the classifiers, in `services/` |
 | `RetryError`, `PermanentError`, `InvalidAttempt` | the module's base error, the permanent one workflow code raises, and the one the backoff raises for an attempt below 1, in `errors/` |
 
-Everything above is importable from `modules.retry`, which imports only `core`.
+Everything above is importable from `modules.retry`, which imports only `core`; the builder is
+in `modules.retry.retry_module`.
 
 Extending it: a different retry rule is a new class behind `RetryPolicy`, and a different way of
 reading errors a new class behind `ErrorClassifier`; each is passed in where the old one was.

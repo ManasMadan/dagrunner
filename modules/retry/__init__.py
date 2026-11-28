@@ -6,6 +6,7 @@ from modules.retry.errors import InvalidAttempt, PermanentError, RetryError
 from modules.retry.protocols import ErrorClassifier, RetryPolicy
 from modules.retry.services.default_error_classifier import DefaultErrorClassifier
 from modules.retry.services.exponential_backoff import ExponentialBackoff
+from modules.retry.services.provider_error_classifier import ProviderErrorClassifier
 
 __all__ = [
     "DefaultErrorClassifier",
@@ -13,6 +14,7 @@ __all__ = [
     "ExponentialBackoff",
     "InvalidAttempt",
     "PermanentError",
+    "ProviderErrorClassifier",
     "RetryDecision",
     "RetryError",
     "RetryPolicy",
