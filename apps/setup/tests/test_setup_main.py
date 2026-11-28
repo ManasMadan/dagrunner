@@ -70,12 +70,13 @@ def has_queue(management: RabbitManagement, rabbit_url: str, name: str) -> bool:
 def test_setup_migrates_registers_and_declares(
     environment: dict[str, str], rabbit_management: RabbitManagement
 ) -> None:
-    """From an empty database: our tables, LangGraph's, both workflows, and every queue."""
+    """From an empty database: our tables, LangGraph's, every workflow, and every queue."""
     assert main([]) == 0
     db_url = environment["DATABASE_URL"]
     assert {"runs", "checkpoints", "alembic_version"} <= tables(db_url)
     snapshots, schedules = stored(db_url)
     assert {(s.name, s.version) for s in snapshots} == {
+        ("helpdesk", 1),
         ("ticket_triage", 1),
         ("video_transcode", 1),
     }

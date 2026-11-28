@@ -109,6 +109,8 @@ comment. Compose overrides the hosts, `POOL` and `HEALTH_FILE` per service.
 | `HELPDESK_DB_PATH` | `helpdesk.sqlite3` | The helpdesk's SQLite file: tickets, threads and the delivery keys it has seen |
 | `HELPDESK_HOST`, `HELPDESK_PORT` | `127.0.0.1`, `8002` | Where the helpdesk listens |
 | `DAGRUNNER_API_URL` | `http://127.0.0.1:8000` | Where the helpdesk reaches dagrunner's API, from its server |
+| `HELPDESK_URL` | `http://127.0.0.1:8002` | Where the helpdesk workflow delivers its acknowledgements and replies |
+| `HELPDESK_TIMEOUT_S` | `10.0` | How long the helpdesk workflow waits on the helpdesk before a delivery times out and retries |
 
 ### The helpdesk demo app
 
@@ -343,6 +345,11 @@ curl -s -X POST localhost:8000/runs/01a21f78-11ac-75fc-8e6d-b421fea817d1/approva
 {"run_id":"01a21f78-11ac-75fc-8e6d-b421fea817d1","workflow":"ticket_triage","version":1,"tenant_id":"acme","state":"ready","created_at":"2026-11-28T00:04:52.268496Z","finished_at":null}
 ```
 
+An approve can also carry `response`, any JSON object, for the paused node to read: the helpdesk
+workflow takes `{"reply": "...", "resolution": "closed" | "open"}` there, the admin's edited reply
+and outcome. The platform stores it with the approval, shows it under `approvals` in the run's
+detail and never looks inside; a reject ignores it.
+
 A second decision, or any action the run does not allow, is a conflict that says what the run
 allows instead (here the run had already been picked up again):
 
@@ -433,6 +440,11 @@ LangGraph running one step in one process: nodes that run in the same step must 
 a node with its own limit runs alone in its step. A new worker pool is one entry in
 `workflows/pools.yaml` plus one Compose service with `POOL=<name>`.
 
+`managers/helpdesk` is the second sample with a human in it: it answers a product question from
+a short FAQ with no admin, and for anything else delivers an acknowledgement at once, drafts a reply
+and waits for an admin, whose edited reply and resolution come back in the approval's `response`.
+Its README has the graph and the mock's rules.
+
 To try a graph without the stack: `uv run python -m managers.ticket_triage --input ticket.json
 --decision approve` runs it with LangGraph's in-memory checkpointer and the mock LLM and prints the
 final state. `.claude/skills/add-workflow/SKILL.md` and `.claude/skills/add-node/SKILL.md` are the
@@ -494,7 +506,7 @@ class or file behind an existing protocol, plus at most a wiring line in a `<mod
 
 Left out on purpose, each reachable through the map above: a UI, cloud deployment, auth, event
 and webhook triggers, completion callbacks or streamed results, attachments and object storage,
-approval extras (editing the draft, expiry, escalation) and Kubernetes manifests.
+approval extras (expiry, escalation) and Kubernetes manifests.
 
 Also deferred as future work: Bazel builds (one build file per module and an image per manager),
 a CI workflow, a pre-push hook, secret and vulnerability scanning, a scaffold generator for new
