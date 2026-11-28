@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from apps.postgres_unit_of_work import make_uow_factory
-from apps.setup.main import main
+from apps.setup.main import broker_error, database_error, main
 from core.config.settings import get_settings
 from core.database.engine import create_engine_for
 from modules.workflows import Schedule, WorkflowSnapshot
@@ -133,11 +133,33 @@ def test_a_pool_named_dead_fails_setup_before_registering(
 def test_a_broker_that_cannot_be_reached_fails_setup_with_the_reason(
     environment: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A broker failure while declaring the queues exits 1 with a logged reason."""
+    """A broker that refuses every connection for the whole wait exits 1, before any step runs."""
     monkeypatch.setenv("RABBITMQ_URL", "amqp://guest:guest@127.0.0.1:1/%2F?connection_attempts=1")
     get_settings.cache_clear()
-    assert main([]) == 1
-    assert "setup_failed" in capsys.readouterr().out
+    assert main(["--wait-s", "0"]) == 1
+    out = capsys.readouterr().out
+    assert ("store_unreachable" in out, "rabbitmq did not accept a connection" in out) == (
+        True,
+        True,
+    )
+    assert "alembic_version" not in tables(environment["DATABASE_URL"])
+
+
+def test_a_database_that_cannot_be_reached_fails_setup_with_the_reason(
+    environment: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A Postgres that refuses every connection for the whole wait exits 1 and names it."""
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@127.0.0.1:1/none?connect_timeout=1")
+    get_settings.cache_clear()
+    assert main(["--wait-s", "0"]) == 1
+    assert "postgres did not accept a connection" in capsys.readouterr().out
+
+
+def test_the_probes_say_nothing_when_the_stores_answer(
+    environment: dict[str, str], db_url: str, rabbit_url: str
+) -> None:
+    """Both real stores accept a connection, so neither probe has a reason to report."""
+    assert (database_error(db_url), broker_error(rabbit_url)) == (None, None)
 
 
 def test_a_manager_that_does_not_import_fails_setup(
