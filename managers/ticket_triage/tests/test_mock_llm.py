@@ -4,15 +4,19 @@ from pydantic import TypeAdapter
 
 from managers.ticket_triage.errors import TriageError, UnknownPrompt
 from managers.ticket_triage.mock_llm import triage_responder
+from managers.ticket_triage.prompts import CLASSIFY_INSTRUCTION, REPLY_INSTRUCTION
 
 JSON_OBJECT = TypeAdapter(dict[str, object])
+INSTRUCTIONS = {"classify": CLASSIFY_INSTRUCTION, "reply": REPLY_INSTRUCTION}
 
 
 def prompt(task: str, text: str) -> list[HumanMessage]:
-    """Build a prompt in the shape the nodes write: the task, an instruction, then the ticket."""
-    return [
-        HumanMessage(f"TASK: {task}\nSome instruction naming account and outage.\nTicket:\n{text}")
-    ]
+    """Build a prompt in the shape the nodes write: the real instruction, then the ticket.
+
+    Words that would change the answer follow the instruction, so a rule that read them, and
+    not only the ticket, would give every ticket the same classification.
+    """
+    return [HumanMessage(f"{INSTRUCTIONS[task]} account outage error\nTicket:\n{text}")]
 
 
 @pytest.mark.parametrize(
@@ -21,6 +25,8 @@ def prompt(task: str, text: str) -> list[HumanMessage]:
         ("total outage since 9am", "high", "technical"),
         ("possible data breach", "high", "security"),
         ("data loss after the update", "high", "technical"),
+        ("the export shows an error", "medium", "technical"),
+        ("the app is broken on my phone", "medium", "other"),
         ("refund for a double charge", "low", "billing"),
         ("I cannot reset my password", "low", "account"),
         ("do you have a dark mode", "low", "other"),
@@ -48,10 +54,14 @@ def test_only_the_first_message_is_read() -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["TASK: summarise\nTicket:\nhello", "TASK: classify\nno ticket here", "hello"],
+    [
+        "Summarise this support ticket.\nTicket:\nhello",
+        f"{CLASSIFY_INSTRUCTION}\nno ticket here",
+        "hello",
+    ],
 )
 def test_a_prompt_it_does_not_know_is_refused(text: str) -> None:
-    """An unknown task, or a prompt with no ticket in it, raises instead of guessing."""
+    """An unknown instruction, or a prompt with no ticket in it, raises instead of guessing."""
     with pytest.raises(UnknownPrompt) as caught:
         triage_responder([HumanMessage(text)])
     assert isinstance(caught.value, TriageError)

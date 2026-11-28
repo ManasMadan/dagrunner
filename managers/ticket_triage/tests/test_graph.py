@@ -1,7 +1,7 @@
 from dataclasses import replace
 from pathlib import Path
 
-from core.types import TenantId
+from core.types import JsonObject, TenantId
 from managers.ticket_triage.graph import build
 from managers.ticket_triage.tests.support import INVOICE, OUTAGE, ExternalService
 from modules.graph.services.local_runner import run_locally
@@ -35,6 +35,18 @@ def test_a_low_severity_ticket_skips_approval(external: ExternalService) -> None
         "classification": {"category": "billing", "severity": "low"},
         "reply": result.values["draft"],
     }
+
+
+def test_a_medium_severity_ticket_skips_approval_too(external: ExternalService) -> None:
+    """Only high severity waits for a human; a medium ticket is sent straight after the draft."""
+    ticket: JsonObject = {
+        "ticket": {"subject": "Export", "description": "the export shows an error"}
+    }
+    result = run_locally(build, ticket, None)
+    assert result.state == "succeeded"
+    assert "approved_by" not in result.values
+    assert result.values["classification"] == {"category": "technical", "severity": "medium"}
+    assert len(external.deliveries()) == 1
 
 
 def test_a_high_severity_ticket_waits_then_sends_after_an_approve(

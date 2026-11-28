@@ -44,7 +44,7 @@ def triage_graph() -> TriageBuilder:
 
 
 def after_draft(state: TriageState) -> Literal["approval", "send"]:
-    """Route on what the LLM said: a high severity ticket waits for a human."""
+    """Route on what the LLM said: only a high severity ticket waits for a human."""
     return "approval" if state["classification"]["severity"] == "high" else "send"
 
 

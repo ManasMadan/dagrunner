@@ -5,7 +5,7 @@ from typing import Literal, NotRequired, TypedDict
 from pydantic import BaseModel
 
 type Category = Literal["billing", "technical", "account", "security", "other"]
-type Severity = Literal["low", "high"]
+type Severity = Literal["low", "medium", "high"]
 
 
 class TicketDict(TypedDict):

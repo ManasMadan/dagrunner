@@ -102,6 +102,7 @@ comment. Compose overrides the hosts, `POOL`, `HEALTH_FILE` and `SERVICE_NAME` p
 | `EXTERNAL_DB_PATH` | `external.sqlite3` | The external service's SQLite file |
 | `EXTERNAL_HOST`, `EXTERNAL_PORT` | `127.0.0.1`, `8001` | Where the external service listens |
 | `EXTERNAL_URL` | `http://127.0.0.1:8001` | Where ticket_triage sends its replies |
+| `EXTERNAL_TIMEOUT_S` | `10.0` | How long ticket_triage waits on the external service before the send times out and retries |
 
 ## Developer setup
 
@@ -426,14 +427,15 @@ nothing about tickets: it asks the workflow's responder for every answer, and tr
 (`managers/ticket_triage/mock_llm.py`) applies fixed keyword rules to the ticket's subject and
 description, ignoring case:
 
-- **Severity** is `high` when the text contains `outage`, `breach` or `data loss`, else `low`.
+- **Severity** is `high` when the text contains `outage`, `breach` or `data loss`, else `medium`
+  when it contains `error`, `crash`, `bug` or `broken`, else `low`.
 - **Category** is the first that matches: `security` (`breach`, `phishing`, `hacked`), `billing`
   (`invoice`, `refund`, `charge`), `account` (`password`, `login`, `account`), `technical`
   (`error`, `crash`, `outage`, `bug`, `data loss`), else `other`.
 - **The reply** is a fixed text per category.
 
 So "Site down: we have a full outage" is technical and high (it waits for approval), and "Invoice
-question: I was charged twice" is billing and low. `MOCK_LLM_DELAY_S` makes each call wait, and
+question: I was charged twice" is billing and low. Only high waits for a human. `MOCK_LLM_DELAY_S` makes each call wait, and
 every call writes one `llm_usage` log line with token counts, as a real call does.
 
 ## Real LLM mode
@@ -557,7 +559,7 @@ manager.
 - The tenant ID is an opaque string the caller sends, trusted as is; there are no tenant records.
 - One machine runs the whole stack. Nothing stops the services from being spread out, but I did
   not test that.
-- Triage has two severity levels, low and high, and only high needs a human. A rejected ticket is
+- Triage has three severity levels, low, medium and high, and only high needs a human. A rejected ticket is
   never sent.
 - The external service stands in for someone else's system, so it keeps its own SQLite store and
   dedupes on the key it is given; it is not our database.

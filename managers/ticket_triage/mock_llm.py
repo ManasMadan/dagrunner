@@ -10,13 +10,11 @@ from collections.abc import Sequence
 from langchain_core.messages import BaseMessage
 
 from managers.ticket_triage.errors import UnknownPrompt
-from managers.ticket_triage.schemas import Category, ClassificationDict
-
-# The line the nodes put between their instruction and the ticket. The rules read only what
-# follows it, so a word in the instruction can never decide the answer.
-TICKET_LINE = "\nTicket:\n"
+from managers.ticket_triage.prompts import CLASSIFY_INSTRUCTION, REPLY_INSTRUCTION, TICKET_LINE
+from managers.ticket_triage.schemas import Category, ClassificationDict, Severity
 
 HIGH_SEVERITY = ("outage", "breach", "data loss")
+MEDIUM_SEVERITY = ("error", "crash", "bug", "broken")
 # The first category with a matching word wins, so a breach is security even when it is also
 # an outage.
 CATEGORY_WORDS: tuple[tuple[Category, tuple[str, ...]], ...] = (
@@ -42,18 +40,29 @@ REPLIES: dict[Category, str] = {
 def classify_text(text: str) -> ClassificationDict:
     """Apply the keyword rules to a ticket's text."""
     lowered = text.lower()
-    severity = "high" if any(word in lowered for word in HIGH_SEVERITY) else "low"
+    severity = _severity(lowered)
     for category, words in CATEGORY_WORDS:
         if any(word in lowered for word in words):
             return {"category": category, "severity": severity}
     return {"category": "other", "severity": severity}
 
 
-def triage_responder(messages: Sequence[BaseMessage]) -> str:
-    """Answer one of the two prompts the nodes write, told apart by their first line.
+def _severity(lowered: str) -> Severity:
+    """Return the highest severity one of whose words is in the lower-cased text."""
+    if any(word in lowered for word in HIGH_SEVERITY):
+        return "high"
+    if any(word in lowered for word in MEDIUM_SEVERITY):
+        return "medium"
+    return "low"
 
-    Only the first message is read: a re-ask adds a message naming the error, and the
-    ticket the rules look at is the same. Raises `UnknownPrompt` for any other prompt.
+
+def triage_responder(messages: Sequence[BaseMessage]) -> str:
+    """Answer one of the two prompts the nodes write, told apart by their instruction.
+
+    The instruction is the real prompt's own text, so a real model is sent nothing that is
+    there only for the mock. Only the first message is read: a re-ask adds a message naming
+    the error, and the ticket the rules look at is the same. Raises `UnknownPrompt` for any
+    other prompt.
     """
     prompt = messages[0].text
     first_line = prompt.partition("\n")[0]
@@ -61,8 +70,8 @@ def triage_responder(messages: Sequence[BaseMessage]) -> str:
     if not found:
         raise UnknownPrompt(first_line)
     classification = classify_text(ticket)
-    if first_line == "TASK: classify":
+    if prompt.startswith(CLASSIFY_INSTRUCTION):
         return json.dumps(classification)
-    if first_line == "TASK: reply":
+    if prompt.startswith(REPLY_INSTRUCTION):
         return REPLIES[classification["category"]]
     raise UnknownPrompt(first_line)

@@ -20,6 +20,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from core.types import JsonObject
 from managers.ticket_triage.errors import UnusableClassification
+from managers.ticket_triage.prompts import CLASSIFY_INSTRUCTION, REPLY_INSTRUCTION, ticket_text
 from managers.ticket_triage.schemas import (
     Classification,
     ClassificationDict,
@@ -36,18 +37,6 @@ type StructuredModel = Runnable[LanguageModelInput, dict[str, object] | BaseMode
 
 # The run's input comes from outside the process, so classify checks it before anything else.
 _TICKET = TypeAdapter(TicketDict)
-
-CLASSIFY_INSTRUCTION = (
-    "Classify this support ticket. The category is one of billing, technical, account, "
-    "security or other. The severity is high for an outage, a security breach or data loss, "
-    "and low otherwise."
-)
-REPLY_INSTRUCTION = "Write a short, friendly reply to this support ticket, which was classified as"
-
-
-def ticket_text(ticket: TicketDict) -> str:
-    """Write the ticket as the prompts end with it, after the `Ticket:` line."""
-    return f"Ticket:\n{ticket['subject']}\n{ticket['description']}"
 
 
 def classification_json(classification: ClassificationDict) -> JsonObject:
@@ -67,14 +56,13 @@ def classify_ticket(model: BaseChatModel, ticket: TicketDict) -> ClassificationD
     # see the call; a bound config would replace them.
     config = merge_configs(ensure_config(), {"callbacks": [replies]})
     structured = model.with_structured_output(Classification)
-    messages: list[BaseMessage] = [
-        HumanMessage(f"TASK: classify\n{CLASSIFY_INSTRUCTION}\n{ticket_text(ticket)}")
-    ]
+    messages: list[BaseMessage] = [HumanMessage(f"{CLASSIFY_INSTRUCTION}\n{ticket_text(ticket)}")]
     try:
         return _ask(structured, messages, config)
     except (OutputParserException, ValidationError) as error:
-        # The model sees its own answer before the error; an empty one has nothing to show.
-        if replies.texts[-1]:
+        # The model sees its own answer before the error. There is nothing to show when the
+        # answer was empty, or when the call failed before any reply came back.
+        if replies.texts and replies.texts[-1]:
             messages.append(AIMessage(replies.texts[-1]))
         messages.append(HumanMessage(f"That answer did not fit: {error}\nPlease answer again."))
     try:
@@ -129,7 +117,7 @@ def ask_for_classification(ticket: TicketDict) -> ClassificationDict:
 def ask_for_reply(ticket: TicketDict, classification: ClassificationDict) -> str:
     """Ask the LLM for a reply to the ticket."""
     prompt = (
-        f"TASK: reply\n{REPLY_INSTRUCTION} {classification['category']}, "
+        f"{REPLY_INSTRUCTION} {classification['category']}, "
         f"{classification['severity']} severity.\n{ticket_text(ticket)}"
     )
     return chat_model().invoke([HumanMessage(prompt)]).text

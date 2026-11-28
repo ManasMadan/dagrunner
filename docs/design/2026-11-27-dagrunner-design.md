@@ -117,7 +117,7 @@ Any of them passes the acceptance scenarios. Rejected because the queue semantic
 | Wiring | Dependencies passed through constructors; each module builds its own objects in `<module>_module.py`, and `apps/platform.py` wires the modules once for every process |
 | Interfaces, DTOs | `typing.Protocol`; frozen dataclasses |
 | Operations | One small class per operation, one file each, in its module's `services/` |
-| Sample data | Triage has two severity levels, low and high; the second workflow is a simulated video transcode |
+| Sample data | Triage has three severity levels, low, medium and high, and only high needs approval; the second workflow is a simulated video transcode |
 | Operations and tooling | Local runner for a whole graph; LLM usage log line; graceful shutdown; state-change history |
 
 ## 6. Further decisions, with my reasoning
@@ -445,7 +445,7 @@ def transcode(state: VideoState) -> dict:
     return {"encoded": len(chunks)}
 ```
 
-**Errors.** A node fails permanently on `PermanentError` (raised on purpose by workflow code), a validation error, an HTTP 4xx other than 408 and 429, or out of memory. Everything else retries. The classifier is one class and runs in the child, where the exception object exists.
+**Errors.** A node fails permanently on `PermanentError` (raised on purpose by workflow code), a validation error, an HTTP 4xx other than 408 and 429, out of memory, or an exception carrying an integer `status_code` of 400, 401, 403, 404 or 422, which is how the LLM providers' SDKs report a refused request. Everything else retries, including a provider's 408, 409, 429 and 5xx and its connection and timeout errors. The classifier runs in the child, where the exception object exists: the default rules in one class, and the provider status in a second class that wraps it and can only make a result permanent, so the platform needs no provider's SDK.
 
 **Retry delay.** `min(max_delay, initial_delay × backoff_factor^(attempt−1))`, multiplied by a random factor between 0.5 and 1. `max_attempts` counts the first try and is per node. A worker crash uses up an attempt of the node that was running, which is what stops a node that keeps killing its worker from looping forever.
 
@@ -591,7 +591,7 @@ dagrunner/
     postgres_unit_of_work.py   the concrete unit of work holding every repository
     api/ scheduler/ worker/ segment/ setup/ health/    main.py in each: one entry point per process
   managers/
-    ticket_triage/     __main__.py, graph.py, nodes.py, schemas.py, mock_llm.py, settings.py, tests/, README.md
+    ticket_triage/     __main__.py, graph.py, nodes.py, prompts.py, schemas.py, mock_llm.py, settings.py, tests/, README.md
     video_transcode/   __main__.py, graph.py, nodes.py, tests/, README.md
   external/            the simulated external service
   workflows/           ticket_triage.yaml, video_transcode.yaml, pools.yaml
@@ -697,9 +697,9 @@ Ruff's banned-import rule (TID251) bans `sqlalchemy`, `pika`, `fastapi`, `langch
 
 **`ticket_triage`** (graph in section 7). Input `{ticket: {subject, description}}`.
 
-- `classify`: asks the LLM for structured output `{category, severity}`, validates it, and asks once more with the validation error if it is invalid; still invalid is a permanent error. Categories: billing, technical, account, security, other. Severity: low, high.
+- `classify`: asks the LLM for structured output `{category, severity}`, validates it, and asks once more with the validation error if it is invalid; still invalid is a permanent error. Categories: billing, technical, account, security, other. Severity: low, medium, high.
 - `draft`: asks the LLM for a reply.
-- After `draft`, a conditional edge reads the LLM's severity: `high` goes to `approval`, `low` goes straight to `send`.
+- After `draft`, a conditional edge reads the LLM's severity: `high` goes to `approval`; `medium` and `low` go straight to `send`.
 - `approval`: `request_approval(...)` with the draft and the classification.
 - `send`: posts ticket, classification and reply to the external service with the stable idempotency key; the delivery it gets back is in the final state, which is the run's persisted outcome.
 
@@ -707,7 +707,7 @@ Each LLM call and the send are LangGraph tasks, so a retry never repeats one tha
 
 **`video_transcode`**. Input `{video_id, chunks, work_per_chunk}`. `split` (pool `1c0.5m`) lists the chunks; `transcode` (pool `2c2m`, requesting 2 CPU / 1Gi) loops over them doing real CPU work that stands in for encoding, one task per chunk, reporting progress; `publish` (pool `1c0.5m`) returns a summary. The run therefore crosses pools twice. It carries the demo cron schedule and a node limit on `transcode`.
 
-**LLM modes.** `LLM_MODE=mock` (the default) uses a generic mock chat model in `modules/llm` that asks a responder function for its answer; triage's responder applies keyword rules (for example "outage", "breach", "data loss" give high severity) and fixed reply templates, all listed in the README. `LLM_MODE=real` builds the model with `init_chat_model(LLM_MODEL)`. The exact model ID and provider package are chosen at build time.
+**LLM modes.** `LLM_MODE=mock` (the default) uses a generic mock chat model in `modules/llm` that asks a responder function for its answer; triage's responder applies keyword rules (for example "outage", "breach", "data loss" give high severity and "error", "crash" give medium) and fixed reply templates, all listed in the README. `LLM_MODE=real` builds the model with `init_chat_model(LLM_MODEL)`. The exact model ID and provider package are chosen at build time.
 
 **Local runner.** `python -m managers.ticket_triage --input ticket.json --decision approve` runs the whole graph on the developer's machine with LangGraph's in-memory checkpointer and the mock LLM, with no broker or database, and prints the final state.
 
