@@ -63,4 +63,12 @@ test-fuzz:
 test-e2e:
 	uv run pytest -m e2e
 
-.PHONY: setup doctor up down logs ps format lint check-types test test-integration coverage state-docs openapi test-fuzz test-e2e
+# The scenario scripts of spec section 22, against the stack `make up` started. `make demo-3`
+# runs scripts/demo/03_*.sh; `make demo-all` runs all twelve in order and stops at a failure.
+demo-%:
+	bash scripts/demo/$$(printf '%02d' $*)_*.sh
+
+demo-all:
+	@for script in scripts/demo/[0-9][0-9]_*.sh; do echo "### $$script"; bash "$$script" || exit 1; done
+
+.PHONY: setup doctor up down logs ps format lint check-types test test-integration coverage state-docs openapi test-fuzz test-e2e demo-all

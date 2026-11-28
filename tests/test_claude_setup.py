@@ -168,7 +168,7 @@ def test_every_rule_skill_and_agent_has_its_frontmatter() -> None:
     rules = sorted((CLAUDE / "rules").glob("*.md"))
     skills = sorted((CLAUDE / "skills").glob("*/SKILL.md"))
     agents = sorted((CLAUDE / "agents").glob("*.md"))
-    assert (len(rules), len(skills), len(agents)) == (7, 5, 4)
+    assert (len(rules), len(skills), len(agents)) == (7, 8, 4)
     for rule in rules:
         assert frontmatter(rule) == {"paths"}, rule
     for skill in skills:

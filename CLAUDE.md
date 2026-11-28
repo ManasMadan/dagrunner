@@ -23,8 +23,8 @@ One Makefile is the entry point. Run everything from the repo root.
 | `make openapi`, `make state-docs` | Regenerate `openapi.json` and `docs/state-machines.md` |
 | `make demo-N`, `make demo-all` | The scenario scripts |
 
-The demos arrive with the scripts they run (plan task 26) and get their line in
-`.claude/settings.json` then.
+`make demo-3` runs `scripts/demo/03_*.sh` against the stack `make up` started; the README
+lists all twelve.
 Long commands (`test-integration`, `test-e2e`, `coverage`, `up`) go in the background.
 
 ## Layout
@@ -52,9 +52,8 @@ Feature modules on a shared kernel (spec section 20); there is no `dagrunner` pa
 - `.claude/`: `settings.json`; the hooks (`guard_files`, `bash_guard`, `format_file`,
   `suppressions`, `verify_turn`, `statusline`); the rules for Python, tests, docs, this
   setup, state machines, workflows and the database; the skills `setup`, `dev`,
-  `verify`, `write-tests` and `add-env-var`, with `add-workflow`, `add-node` and
-  `debug-run` to come; the agents `reviewer`, `python-reviewer`, `test-writer` and
-  `verifier`
+  `verify`, `write-tests`, `add-env-var`, `add-workflow`, `add-node` and `debug-run`;
+  the agents `reviewer`, `python-reviewer`, `test-writer` and `verifier`
 
 A module uses only the role folders it needs, from a fixed set: `dto/` (frozen
 dataclasses), `enums/`, `machines/`, `models/` (SQLAlchemy only), `repositories/` (return
