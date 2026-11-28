@@ -79,6 +79,19 @@ def test_an_unknown_workflow_or_version_is_404(
     assert (response.status_code, Problem.model_validate_json(response.text).type) == (404, kind)
 
 
+def test_an_input_that_breaks_the_input_schema_is_422_and_makes_no_run(api: TestClient) -> None:
+    """The `typed` sample declares its input; a run of it must fit, or none is created."""
+    response = api.post("/runs", json={"workflow": "typed", "input": {"ran": []}})
+    problem = Problem.model_validate_json(response.text)
+    assert (response.status_code, problem.type) == (422, "invalid_input")
+    assert problem.detail == (
+        "the input does not fit workflow 'typed' version 1: input: \"count\" is a required property"
+    )
+    assert api.get("/runs", params={"workflow": "typed"}).json()["items"] == []
+    fits = api.post("/runs", json={"workflow": "typed", "input": {"ran": [], "count": 2}})
+    assert fits.status_code == 202
+
+
 @pytest.mark.parametrize(
     "body",
     [

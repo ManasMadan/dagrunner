@@ -33,6 +33,7 @@ SNAPSHOT = WorkflowSnapshot(
     },
     concurrency=None,
     schedules=(),
+    input_schema=None,
     graph_hash="g",
     content_hash="c",
 )

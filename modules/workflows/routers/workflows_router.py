@@ -18,7 +18,8 @@ def workflows_router(catalog: Callable[[], WorkflowCatalog]) -> APIRouter:
 
     @router.get("/workflows", operation_id="list_workflows")
     def list_workflows() -> list[WorkflowInfo]:
-        """Every registered workflow with its versions, their nodes' pools and schedules."""
+        """Every registered workflow with its versions, their nodes' pools, schedules and input
+        schemas."""
         snapshots = catalog().workflows()
         return [
             workflow_info(name, list(versions))
@@ -38,7 +39,7 @@ def workflow_info(name: str, versions: list[WorkflowSnapshot]) -> WorkflowInfo:
 
 
 def version_info(snapshot: WorkflowSnapshot) -> WorkflowVersionInfo:
-    """One version: its entry nodes, each node's pool and its schedules."""
+    """One version: its entry nodes, each node's pool, its schedules and its input schema."""
     return WorkflowVersionInfo(
         version=snapshot.version,
         description=snapshot.description,
@@ -50,4 +51,5 @@ def version_info(snapshot: WorkflowSnapshot) -> WorkflowVersionInfo:
             )
             for entry in snapshot.schedules
         ],
+        input_schema=snapshot.input_schema,
     )

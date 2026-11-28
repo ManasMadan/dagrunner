@@ -1,0 +1,5 @@
+name: typed
+version: 1
+description: Run a; the graph declares its input.
+defaults:
+  runs_on: 1c0.5m

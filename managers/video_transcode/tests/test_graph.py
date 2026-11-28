@@ -6,6 +6,7 @@ from modules.graph.services.local_runner import run_locally
 from modules.graph.services.shape_of import shape_of
 from modules.retry import RetrySettings
 from modules.workflows import NodeDefaults, Resources, build_snapshot, load_workflow_file
+from modules.workflows.services.check_input import input_problems
 from modules.workflows.services.load_pools import load_pools
 from modules.workflows.services.workflow_registry import get_builder
 
@@ -29,6 +30,27 @@ def test_version_2_also_verifies() -> None:
     assert result.state == "succeeded"
     assert "verified" not in result.values
     assert result.values["summary"] == {"video_id": "v1", "encoded": 4}
+
+
+def test_both_versions_declare_the_video_as_their_input() -> None:
+    """The input schema names the three input keys and their types, nothing a node writes."""
+    for builder in (build, build_v2):
+        schema = shape_of(builder()).input_schema
+        assert schema is not None
+        # The schema is part of each version's content hash, so its fields are pinned here.
+        assert schema["required"] == ["video_id", "chunks", "work_per_chunk"]
+        assert (schema["title"], schema["properties"]) == (
+            "VideoInput",
+            {
+                "video_id": {"title": "Video Id", "type": "string"},
+                "chunks": {"title": "Chunks", "type": "integer"},
+                "work_per_chunk": {"title": "Work Per Chunk", "type": "integer"},
+            },
+        )
+        assert input_problems(schema, VIDEO) == []
+        assert input_problems(schema, {**VIDEO, "chunks": "4"}) == [
+            'chunks: "4" is not of type "integer"'
+        ]
 
 
 def test_both_versions_are_registered() -> None:

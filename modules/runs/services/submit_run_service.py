@@ -17,7 +17,7 @@ from modules.runs.protocols.runs_unit_of_work_protocol import (
     RunsUnitOfWorkFactory,
 )
 from modules.runs.services.run_creator import RunCreator
-from modules.workflows import UnknownVersion, UnknownWorkflow, WorkflowSnapshot
+from modules.workflows import UnknownVersion, UnknownWorkflow, WorkflowSnapshot, check_input
 
 logger = setup_logger(__name__)
 
@@ -42,8 +42,9 @@ class SubmitRun:
     def execute(self, request: SubmitRequest) -> SubmitResult:
         """Submit `request`.
 
-        Raises `UnknownWorkflow` or `UnknownVersion`, and `IdempotencyConflict` when the key
-        was used for a different request. Admission is asked for only after the commit, and
+        Raises `UnknownWorkflow` or `UnknownVersion`, `InvalidInput` when the input does not
+        fit the version's input schema, and `IdempotencyConflict` when the key was used for a
+        different request. Admission is asked for only after the commit, and
         only for a new run.
         """
         try:
@@ -64,6 +65,9 @@ class SubmitRun:
                 earlier = uow.runs.find_by_key(request.tenant_id, request.idempotency_key)
                 if earlier is not None:
                     return replayed(earlier, request.idempotency_key, request_hash)
+            # After the repeat check, so a repeat still answers with its first run even if a
+            # newer version with a stricter input has been loaded since.
+            check_input(snapshot, request.input)
             run = self._creator.create(uow, new_run(request, snapshot, request_hash))
             uow.commit()
         # A lost admission is made good by the scheduler's backup job (spec section 15), so a

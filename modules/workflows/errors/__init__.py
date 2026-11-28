@@ -2,6 +2,7 @@
 
 from modules.workflows.errors.base_error import WorkflowsError
 from modules.workflows.errors.empty_step_error import EmptyStep
+from modules.workflows.errors.invalid_input_error import InvalidInput
 from modules.workflows.errors.not_a_graph_error import NotAGraph
 from modules.workflows.errors.registration_error import RegistrationCode, RegistrationError
 from modules.workflows.errors.step_rule_violation_error import StepRuleCode, StepRuleViolation
@@ -14,6 +15,7 @@ from modules.workflows.errors.workflow_version_not_available_error import (
 
 __all__ = [
     "EmptyStep",
+    "InvalidInput",
     "NotAGraph",
     "RegistrationCode",
     "RegistrationError",

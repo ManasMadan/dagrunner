@@ -153,6 +153,7 @@ These settle what the choices in section 5 leave open. For each one I give the d
 30. **No Bazel for now.** Tests run with pytest and one Dockerfile builds the single image every service uses. *Why:* Bazel pays off when a repo has many independently released managers; at two it would add a build language without changing what the system does.
 31. **The code standard is strict by default:** basedpyright in strict mode, a wide ruff rule set with a complexity limit, deptry, 100% line and branch coverage, and no suppression comments. *Why:* a platform whose job is to stay correct under failure should have no corner its own checks skip, and a limit that is never raised is what keeps functions small.
 32. **The code is laid out as feature modules on a shared kernel, with one class per file** (section 20). `core/` holds what every feature leans on and knows no feature; each feature has its own folder under `modules/` with its DTOs, table, repository, operations and routes together; each process is one `main.py` under `apps/` that only wires. *Why:* in layer packages a feature is spread over five folders and the shared files only grow, so every change touches a file someone else is also changing. With one class per file, files stay small and each has one job, a new operation is a new file plus one wiring line, and nothing existing is edited to add it. Every file name under `core/`, `modules/` and `apps/` is unique, so any class opens by name. The role folders inside a module come from one fixed set, so every module reads the same way and a test can check the layering folder by folder. I decided against a line cap on files: one class per file already bounds them, and the complexity limit keeps each function small.
+33. **A graph declares its input, and the platform checks it at submit.** A graph built with `StateGraph(State, input_schema=Input)` has the JSON Schema of `Input` stored in its snapshot, shown by `GET /workflows`, and checked against every submitted input and every schedule's input. A graph without one takes any JSON object. *Why:* a caller should learn the shape of a workflow's input from the API and hear about a wrong one as a 422 at once, not as a run that fails at its first node and is charged a node attempt. LangGraph's own input schema for a graph without an input type is the whole state, with every key a later node writes marked required, so the platform keeps nothing rather than something misleading.
 
 ## 7. Defining a workflow
 
@@ -171,7 +172,7 @@ def approval(state: TriageState) -> dict:          # pauses the run durably unti
 
 @workflow("ticket_triage", version=1)
 def build() -> StateGraph:
-    g = StateGraph(TriageState)
+    g = StateGraph(TriageState, input_schema=TriageInput)   # TriageInput: {ticket: {subject, description}}
     g.add_node("classify", classify)
     g.add_node("draft", draft)
     g.add_node("approval", approval)
@@ -184,7 +185,7 @@ def build() -> StateGraph:
     return g
 ```
 
-Anything LangGraph can express is allowed: conditional edges, loops, and parallel branches within the limits of section 6, point 4.
+Anything LangGraph can express is allowed: conditional edges, loops, and parallel branches within the limits of section 6, point 4. The `input_schema` is the shape of a run's input (section 6, point 33); a graph may leave it out and take any JSON object.
 
 **The settings** live in `workflows/<name>.yaml`. The example shows every supported field; anything else in a file is rejected.
 
@@ -228,7 +229,7 @@ pools:
   2c2m:   {cpu: "2", memory: 2Gi}
 ```
 
-**Registration.** At setup, each YAML file is matched to the graph registered under the same name and version, validated, and stored as an immutable snapshot keyed by (name, version). The snapshot holds the resolved settings of every node, the graph's entry nodes, and a hash of the graph's nodes and edges. A file fails to register on any of: an unknown field; no graph registered for that name and version; a node name in the file that the graph does not have; an unknown pool; a node left with no pool; resources larger than one worker of the pool; entry nodes that break the rule in section 6, point 4; a duplicate schedule name; an invalid cron expression or duration. The same version with the same content is a no-op; the same version with different settings or a different graph shape fails ("changed without a version bump"). Snapshots are never updated or deleted.
+**Registration.** At setup, each YAML file is matched to the graph registered under the same name and version, validated, and stored as an immutable snapshot keyed by (name, version). The snapshot holds the resolved settings of every node, the graph's entry nodes, the JSON Schema of its input (or none), and a hash of the graph's nodes and edges. A file fails to register on any of: an unknown field; no graph registered for that name and version; a node name in the file that the graph does not have; an unknown pool; a node left with no pool; resources larger than one worker of the pool; entry nodes that break the rule in section 6, point 4; a duplicate schedule name; an invalid cron expression or duration; a schedule input that does not fit the graph's input schema. The same version with the same content is a no-op; the same version with different settings, a different graph shape or a different input schema fails ("changed without a version bump"). Snapshots are never updated or deleted.
 
 **Adding a worker type** is one entry in `pools.yaml` and one Compose service using the worker image with `POOL=<name>`.
 
@@ -335,7 +336,7 @@ While a worker runs one segment it is in one of four states, held in memory: `st
 
 Six tables of ours, managed by Alembic, plus LangGraph's checkpoint tables, created by its own `setup()`. IDs are UUIDv7 (`uuid.uuid7()`), timestamps are `timestamptz`. Each table's SQLAlchemy model lives in the `models/` folder of the module that owns it: `workflow_versions` and `schedules` in `modules/workflows`; `runs`, `run_steps`, `approvals` and `state_history` in `modules/runs`. The declarative base is in `core/database`, and `migrations/env.py` imports every model file so Alembic sees all six.
 
-- **`workflow_versions`**: `name`, `version` (primary key together), `settings` (JSON: the resolved settings of every node, the entry nodes, schedules, limits), `graph_hash`, `content_hash`, `loaded_at`.
+- **`workflow_versions`**: `name`, `version` (primary key together), `settings` (JSON: the resolved settings of every node, the entry nodes, schedules, limits, the input schema), `graph_hash`, `content_hash`, `loaded_at`.
 - **`runs`**: `id`, `workflow_name`, `workflow_version`, `tenant_id`, `state`, `input`, `result`, `error`, `idempotency_key`, `request_hash`, `trigger` (`api` or `cron`), `schedule_name`, `schedule_fire_at`, `pool`, `segment_nodes`, `segment`, `worker_id`, `heartbeat_at`, `current_nodes`, `step_started_at`, `progress`, `node_attempts`, `retry_at`, `approval_request`, `resume`, `dispatched_at`, `traceparent`, `created_at`, `started_at`, `finished_at`. Unique on (`tenant_id`, `idempotency_key`) where the key is set. Unique on (`workflow_name`, `schedule_name`, `schedule_fire_at`) where the trigger is `cron`.
 - **`run_steps`**: `id`, `run_id`, `node`, `attempt`, `outcome` (`succeeded`, `failed` or `paused`), `error`, `pool`, `worker_id`, `started_at`, `finished_at`. One row is appended each time a node finishes. It is a record, not a state.
 - **`approvals`**: `id`, `run_id`, `node`, `payload`, `decision`, `decided_by`, `comment`, `requested_at`, `decided_at`. One row is written when a gate is decided.
@@ -351,8 +352,9 @@ Each is one class in the `services/` folder of the module that owns it, one file
 **`SubmitRun`**
 1. Resolve the workflow version: the named one, else the latest. Unknown is a 404.
 2. If an idempotency key is given, look up (tenant, key). Found with the same request hash: return that run. Found with a different hash: conflict (422). The unique index settles a race between two first submits.
-3. Insert the run as `queued`. The insert is a shared helper, `create_run`, so that `FireSchedules` can create a run inside its own transaction.
-4. After commit, call `AdmitRuns` for the workflow.
+3. If the version has an input schema, check the input against it; an input that does not fit is a 422 that says where and what, and no run is created. This comes after the repeat check, so a repeat still gets its first run after a stricter version is loaded.
+4. Insert the run as `queued`. The insert is a shared helper, `create_run`, so that `FireSchedules` can create a run inside its own transaction.
+5. After commit, call `AdmitRuns` for the workflow.
 
 **`AdmitRuns`**: for a workflow's `queued` runs, oldest first, take the advisory locks of the workflow-level limits, count the runs in progress, and fire `admit` on each run that fits. After commit, call `DispatchRuns`.
 
@@ -512,11 +514,11 @@ A workflow's `schedules` list becomes one row per entry in the `schedules` table
 | `POST /runs/{id}/cancel` | Request cancel. `202`. |
 | `POST /runs/{id}/replay` | Resume a failed run at the node that failed. `202`. |
 | `GET /dead-letters` | Failed runs with workflow, node, attempt and last error. Filters `workflow`, `tenant_id`; cursor. |
-| `GET /workflows` | Registered workflows, their versions, latest, nodes with their pools, schedules. |
+| `GET /workflows` | Registered workflows, their versions, latest, nodes with their pools, schedules, and each version's `input_schema` (JSON Schema, or null when any object is taken). |
 | `GET /state-machines` | The run machine as data: states, events, and where each event leads from and to. |
 | `GET /healthz`, `GET /readyz` | Process alive; Postgres and RabbitMQ reachable. |
 
-Errors use one JSON shape (RFC 9457 problem details): 404 unknown run, workflow or version; 409 wrong state (second approval, cancel of a finished run, replay of a run that is not failed), with the current state and the actions that are allowed in the body; 422 invalid body or an idempotency key reused with a different body. FastAPI's `/docs` page carries example requests and responses for every endpoint.
+Errors use one JSON shape (RFC 9457 problem details): 404 unknown run, workflow or version; 409 wrong state (second approval, cancel of a finished run, replay of a run that is not failed), with the current state and the actions that are allowed in the body; 422 invalid body, an input that does not fit the version's input schema, or an idempotency key reused with a different body. FastAPI's `/docs` page carries example requests and responses for every endpoint.
 
 ## 18. Extension map
 
@@ -548,7 +550,7 @@ Where a module's `<module>_module.py` or `apps/platform.py` gains a line for a n
 - A workflow version is a pair: the settings snapshot in Postgres and the graph registered in code under the same name and version. A run is pinned to the version it started on; a replay, or a run resuming after days waiting for approval, uses that same version even after newer ones are loaded.
 - The rule that keeps old runs working: a breaking change to a flow gets a new version, and the old graph function stays in the codebase, registered under its old version, while runs on it may still be resumed or replayed.
 - If a run needs a version the workers no longer carry, the segment fails as `workflow_version_not_available`, retries with backoff (which covers a rolling deploy where old and new workers overlap), then ends `failed` with that reason. Replay works again once the code is redeployed.
-- A change inside a node that keeps the graph's shape is not a new version; the node's code is whatever the deployed workers carry.
+- A change inside a node that keeps the graph's shape and its input type is not a new version; the node's code is whatever the deployed workers carry. The stored input schema includes the input type's class names and docstrings, so editing those is a new version too.
 - The full answer, old and new worker builds running side by side with version-aware queues, is deployment work left out of scope. It is a new `Router` class (queue per pool and version) plus worker configuration; nothing in the engine changes. The README explains this.
 
 ## 20. Code layout, conventions and build
@@ -764,9 +766,9 @@ The README covers: prerequisites (Docker); `make up`; developer setup (`make set
 - A task's result is written a moment after the task returns, so a crash in that moment runs that one task again. Work inside a node is at least once; side effects rely on their idempotency key.
 - RabbitMQ's consumer timeout must exceed the longest segment; it is set per queue.
 
-## 26. Left open for implementation
+## 26. Settled in the code
 
-Exact column types and indexes; class and file names inside each module beyond those named here; the structlog and OpenTelemetry wiring; exact metric names; the wording of error messages; the health-check command; how the mock LLM counts calls for the checkpoint test; which LangGraph stream mode supplies node start and finish; exact dependency versions (verified at plan time, including OpenTelemetry instrumentation support for SQLAlchemy 2.1 and pika).
+These were left to the build, and the code is now the record of each: exact column types and indexes; class and file names inside each module beyond those named here; the structlog and OpenTelemetry wiring; exact metric names; the wording of error messages; the health-check command; how the mock LLM counts calls for the checkpoint test; which LangGraph stream mode supplies node start and finish; exact dependency versions (verified at plan time, including OpenTelemetry instrumentation support for SQLAlchemy 2.1 and pika).
 
 ## 27. Developer setup
 

@@ -46,6 +46,13 @@ class Sample(TypedDict, total=False):
     scores: list[float]
 
 
+class TypedInput(TypedDict):
+    """The input of the `typed` sample, which declares it: a list to record into and a count."""
+
+    ran: list[str]
+    count: int
+
+
 class Node(Protocol):
     """A graph node: a function of the state that returns an update."""
 
@@ -69,6 +76,11 @@ class Builder(Protocol):
 def sample_graph() -> Builder:
     """Start a graph over the `Sample` state."""
     return StateGraph(Sample)
+
+
+def typed_graph() -> Builder:
+    """Start a graph over the `Sample` state that declares `TypedInput` as its input."""
+    return StateGraph(Sample, input_schema=TypedInput)
 
 
 def record(name: str) -> Node:
@@ -167,6 +179,16 @@ def talk(state: Sample) -> Sample:
 def build_linear() -> object:
     """Run a, b and c on 1c0.5m."""
     return chain(["a", "b", "c"])
+
+
+@workflow("typed", version=1)
+def build_typed() -> object:
+    """Run a; the graph declares its input, so a submit is checked against it."""
+    g = typed_graph()
+    g.add_node("a", record("a"))
+    g.add_edge(START, "a")
+    g.add_edge("a", END)
+    return g
 
 
 @workflow("two_pools", version=1)

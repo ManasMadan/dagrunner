@@ -25,7 +25,7 @@ from modules.runs import (
 from modules.runs.repositories.run_repository import PostgresRunRepository
 from modules.runs.services.run_creator import RunCreator
 from modules.runs.services.submit_run_service import SubmitRun
-from modules.workflows import UnknownVersion, UnknownWorkflow
+from modules.workflows import InvalidInput, UnknownVersion, UnknownWorkflow
 from modules.workflows.workflows_module import build_register_workflows
 from tests.support.after_commit import broken
 from tests.support.builders import new_run
@@ -207,6 +207,17 @@ def test_an_unknown_workflow_or_version_is_refused(
     with pytest.raises(error):
         submit.execute(replace(REQUEST, workflow=workflow, version=version))
     assert (count_runs(uow_factory), admissions.calls) == (0, [])
+
+
+def test_an_input_that_breaks_the_input_schema_is_refused(
+    submit: SubmitRun, admissions: Admissions, uow_factory: Factory
+) -> None:
+    """The `typed` sample declares its input; one that does not fit creates no run."""
+    with pytest.raises(InvalidInput, match="count"):
+        submit.execute(replace(REQUEST, workflow="typed"))
+    assert (count_runs(uow_factory), admissions.calls) == (0, [])
+    fits = submit.execute(replace(REQUEST, workflow="typed", input={"ran": [], "count": 1}))
+    assert fits.run.workflow_name == "typed"
 
 
 def test_the_same_key_and_body_return_the_first_run(

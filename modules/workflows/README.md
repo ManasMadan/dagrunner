@@ -108,8 +108,14 @@ Extending it: a new node setting is a field on `DefaultsFile` or `NodeFile` in `
 field on `NodeSettings` in `dto/`, and one line in `build_snapshot._node`. A new pool is one
 entry in `workflows/pools.yaml`.
 
+`services/check_input.py` checks a run's input against the version's `input_schema`, the
+JSON Schema `shape_of` reads from a graph that declares an input type; a version without one
+takes any JSON object. Submit calls it and answers `InvalidInput` with a 422, and
+`build_snapshot` uses it to refuse a schedule whose input does not fit.
+
 `routers/workflows_router.py` serves `GET /workflows`: every registered workflow, its latest
-version, and each version's entry nodes, the pool each node runs on and its schedules, as the
+version, and each version's entry nodes, the pool each node runs on, its schedules and its
+input schema, as the
 `WorkflowInfo`, `WorkflowVersionInfo` and `ScheduleInfo` schemas. It reads through
 `WorkflowCatalog`, a protocol with one method, `workflows()`; the runs module's `RunQueries`
 answers it, which keeps this module from importing the one above it.

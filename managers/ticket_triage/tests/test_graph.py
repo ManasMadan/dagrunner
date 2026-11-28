@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 
 from core.types import TenantId
@@ -13,6 +14,7 @@ from modules.workflows import (
     load_pools,
     load_workflow_file,
 )
+from modules.workflows.services.check_input import input_problems
 from modules.workflows.tests.examples import DEFAULTS, TRIAGE_SHAPE
 
 WORKFLOWS = Path(__file__).parents[3] / "workflows"
@@ -57,7 +59,43 @@ def test_a_reject_sends_nothing(external: ExternalService) -> None:
 
 def test_the_graph_is_the_one_in_the_design() -> None:
     """classify, draft, then approval or send by severity, then send (spec section 7)."""
-    assert shape_of(build()) == TRIAGE_SHAPE
+    shape = shape_of(build())
+    assert replace(shape, input_schema=None) == replace(TRIAGE_SHAPE, input_schema=None)
+
+
+def test_the_input_schema_is_the_ticket_alone() -> None:
+    """The graph declares its input, so the platform can refuse a bad ticket at submit."""
+    schema = shape_of(build()).input_schema
+    assert schema is not None
+    # Pinned in full: the schema is part of version 1's content hash, so any change to it,
+    # docstrings included, needs a new version.
+    assert schema == {
+        "$defs": {
+            "TicketDict": {
+                "description": "A support ticket, as a run's input carries it.",
+                "properties": {
+                    "subject": {"title": "Subject", "type": "string"},
+                    "description": {"title": "Description", "type": "string"},
+                },
+                "required": ["subject", "description"],
+                "title": "TicketDict",
+                "type": "object",
+            }
+        },
+        "description": (
+            "What a run starts with: the ticket. It is the graph's `input_schema`, so the "
+            "platform\nrefuses any other shape at submit."
+        ),
+        "properties": {"ticket": {"$ref": "#/$defs/TicketDict"}},
+        "required": ["ticket"],
+        "title": "TriageInput",
+        "type": "object",
+    }
+    assert input_problems(schema, {"ticket": {"subject": "Refund", "description": "Twice"}}) == []
+    assert input_problems(schema, {}) == ['input: "ticket" is a required property']
+    assert input_problems(schema, {"ticket": {"subject": "Refund"}}) == [
+        'ticket: "description" is a required property'
+    ]
 
 
 def test_the_graph_is_registered_as_version_1() -> None:

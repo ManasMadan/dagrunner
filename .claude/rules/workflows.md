@@ -22,8 +22,9 @@ A workflow is a LangGraph graph in `managers/<name>/graph.py` plus its settings 
   run ID, tenant, node, attempt, logger, `idempotency_key` and `fault_point(name)`.
 - Raise `PermanentError` for a failure no retry can fix; anything else retries with the
   node's settings.
-- Bump `version` for any change to the settings or the graph's shape (nodes or edges),
-  and keep the old graph function registered under its old version while runs may still
+- Bump `version` for any change to the settings, the graph's shape (nodes or edges) or
+  its input type (`input_schema`, whose stored JSON Schema includes the class names and
+  docstrings), and keep the old graph function registered under its old version while runs may still
   use it. A change inside a node that keeps the shape is not a new version.
 - Domain words (tickets, severity, video) stay in the manager. The platform sees a
   graph.

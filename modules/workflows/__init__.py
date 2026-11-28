@@ -13,6 +13,7 @@ from modules.workflows.dto.schedule_entry_dto import ScheduleEntry
 from modules.workflows.dto.workflow_snapshot_dto import WorkflowSnapshot
 from modules.workflows.errors import (
     EmptyStep,
+    InvalidInput,
     NotAGraph,
     RegistrationCode,
     RegistrationError,
@@ -33,6 +34,7 @@ from modules.workflows.protocols import (
 )
 from modules.workflows.schemas.workflow_file import WorkflowFile
 from modules.workflows.services.build_snapshot import build_snapshot
+from modules.workflows.services.check_input import check_input
 from modules.workflows.services.load_pools import load_pools
 from modules.workflows.services.load_workflow_file import load_workflow_file
 from modules.workflows.services.next_fire_after import next_fire_after
@@ -53,6 +55,7 @@ __all__ = [
     "DiscoveryError",
     "EmptyStep",
     "GraphShape",
+    "InvalidInput",
     "NodeConcurrency",
     "NodeDefaults",
     "NodeSettings",
@@ -80,6 +83,7 @@ __all__ = [
     "WorkflowsUnitOfWork",
     "WorkflowsUnitOfWorkFactory",
     "build_snapshot",
+    "check_input",
     "discover_workflows",
     "get_builder",
     "load_pools",

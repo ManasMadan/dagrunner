@@ -22,7 +22,9 @@ A workflow is a LangGraph graph in `managers/<name>/` plus a settings file in
      error) for a failure no retry can fix. Domain words stay in this folder.
    - `graph.py`: a function decorated `@workflow("<name>", version=1)` (from
      `modules.workflows.services.workflow_registry`) that builds and returns the
-     `StateGraph`, uncompiled. Copy the small `Protocol` that types the builder from
+     `StateGraph`, uncompiled. Build it as `StateGraph(State, input_schema=Input)`, with
+     `Input` a `TypedDict` of only what a run starts with, so the platform shows the input's
+     shape in `GET /workflows` and refuses a wrong one at submit. Copy the small `Protocol` that types the builder from
      `managers/video_transcode/graph.py` so basedpyright stays strict without a `cast`.
    - `__main__.py`: reads `--input` and calls `run_locally(build, input, decision)` from
      `modules/graph/services/local_runner.py`, then writes the final state as one JSON line.

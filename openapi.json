@@ -1173,7 +1173,7 @@
         "type": "object"
       },
       "WorkflowVersionInfo": {
-        "description": "A version's entry nodes, each node with the pool it runs on, and its schedules.",
+        "description": "A version's entry nodes, each node with the pool it runs on, its schedules, and the\nJSON Schema a run's input must fit (null when the version takes any JSON object).",
         "properties": {
           "description": {
             "anyOf": [
@@ -1192,6 +1192,16 @@
             },
             "title": "Entry Nodes",
             "type": "array"
+          },
+          "input_schema": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "nodes": {
             "additionalProperties": {
@@ -1217,7 +1227,8 @@
           "description",
           "entry_nodes",
           "nodes",
-          "schedules"
+          "schedules",
+          "input_schema"
         ],
         "title": "WorkflowVersionInfo",
         "type": "object"
@@ -3275,7 +3286,7 @@
     },
     "/workflows": {
       "get": {
-        "description": "Every registered workflow with its versions, their nodes' pools and schedules.",
+        "description": "Every registered workflow with its versions, their nodes' pools, schedules and input\nschemas.",
         "operationId": "list_workflows",
         "responses": {
           "200": {

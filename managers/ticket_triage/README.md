@@ -2,7 +2,8 @@
 
 A sample workflow: classify a support ticket, draft a reply, wait for a human if the ticket is
 high severity, then send the reply to the external service. Its settings are in
-`workflows/ticket_triage.yaml`, and its input is `{"ticket": {"subject": ..., "description": ...}}`.
+`workflows/ticket_triage.yaml`, and its input is `{"ticket": {"subject": ..., "description": ...}}`, declared as `TriageInput`, so the
+platform refuses any other shape at submit.
 
 ```
 classify -> draft -> approval (high severity only) -> send

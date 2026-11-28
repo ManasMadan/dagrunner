@@ -117,6 +117,10 @@ def test_workflows_lists_versions_nodes_pools_and_schedules(api: TestClient) -> 
     two_pools = listed["two_pools"].versions[0]
     assert set(two_pools.nodes.values()) == {"1c0.5m", "2c2m"}
     assert two_pools.entry_nodes
+    assert versioned.versions[0].input_schema is None
+    typed = listed["typed"].versions[0].input_schema
+    assert typed is not None
+    assert (typed["required"], typed["title"]) == (["ran", "count"], "TypedInput")
     schedules = versioned.versions[0].schedules
     assert (schedules[0].name, schedules[0].cron, schedules[0].tenant_id) == (
         "nightly",

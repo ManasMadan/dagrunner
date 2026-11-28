@@ -12,6 +12,7 @@ type RegistrationCode = Literal[
     "resources_exceed_pool",
     "duplicate_schedule",
     "invalid_cron",
+    "invalid_schedule_input",
     "step_spans_pools",
     "limited_node_not_alone",
     "no_graph",

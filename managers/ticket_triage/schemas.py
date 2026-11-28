@@ -15,6 +15,13 @@ class TicketDict(TypedDict):
     description: str
 
 
+class TriageInput(TypedDict):
+    """What a run starts with: the ticket. It is the graph's `input_schema`, so the platform
+    refuses any other shape at submit."""
+
+    ticket: TicketDict
+
+
 class ClassificationDict(TypedDict):
     """A classification as the state keeps it: plain JSON, so it can be stored and shown."""
 

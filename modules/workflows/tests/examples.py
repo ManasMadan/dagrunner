@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from core.types import JsonObject
 from modules.retry import RetrySettings
 from modules.workflows import GraphShape, NodeDefaults, Pool, WorkflowFile, load_workflow_file
 
@@ -35,6 +36,19 @@ nodes:
         overrides: {7f3c1e0a: 3}
 """
 
+# A ticket input schema in plain JSON Schema, smaller than the one LangGraph writes.
+TICKET_INPUT: JsonObject = {
+    "type": "object",
+    "properties": {
+        "ticket": {
+            "type": "object",
+            "properties": {"subject": {"type": "string"}, "description": {"type": "string"}},
+            "required": ["subject", "description"],
+        }
+    },
+    "required": ["ticket"],
+}
+
 TRIAGE_SHAPE = GraphShape(
     nodes=("approval", "classify", "draft", "send"),
     edges=(
@@ -46,6 +60,7 @@ TRIAGE_SHAPE = GraphShape(
         ("send", "__end__", False),
     ),
     entry_nodes=("classify",),
+    input_schema=TICKET_INPUT,
 )
 
 POOLS = {

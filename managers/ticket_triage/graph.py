@@ -6,7 +6,7 @@ from typing import Literal, Protocol
 from langgraph.graph import END, START, StateGraph
 
 from managers.ticket_triage.nodes import classification_json, classify, draft, send
-from managers.ticket_triage.schemas import TriageState, TriageUpdate
+from managers.ticket_triage.schemas import TriageInput, TriageState, TriageUpdate
 from modules.graph.services.request_approval import request_approval
 from modules.workflows import workflow
 
@@ -38,8 +38,9 @@ class TriageBuilder(Protocol):
 
 
 def triage_graph() -> TriageBuilder:
-    """Start a graph over `TriageState`, typed as only what `build` uses."""
-    return StateGraph(TriageState)
+    """Start a graph over `TriageState` that takes a `TriageInput`, typed as only what `build`
+    uses."""
+    return StateGraph(TriageState, input_schema=TriageInput)
 
 
 def after_draft(state: TriageState) -> Literal["approval", "send"]:

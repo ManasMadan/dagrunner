@@ -3,7 +3,9 @@
 A simulated video transcode. It exists to show a run crossing pools, a long node that reports
 progress, and work inside a node that is checkpointed chunk by chunk (spec section 21).
 
-Input: `{"video_id": "v1", "chunks": 4, "work_per_chunk": 10}`.
+Input: `{"video_id": "v1", "chunks": 4, "work_per_chunk": 10}`, declared as `VideoInput`, so the
+platform refuses a missing key or a wrong type at submit. JSON Schema counts `4.0` as an
+integer, so that one still reaches `split`, which refuses it.
 
 - `split` (pool `1c0.5m`) checks the input strictly and lists the chunk IDs, numbered from 1.
   A missing key or a wrong type is a validation error, and a video with no chunks or no work

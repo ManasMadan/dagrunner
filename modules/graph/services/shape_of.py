@@ -3,9 +3,13 @@
 from typing import TypeIs
 
 from langgraph.graph import END, START, StateGraph
+from pydantic import TypeAdapter
 
+from core.types import JsonObject
 from modules.graph.protocols.compilable_protocol import Compilable
 from modules.workflows import GraphShape, NotAGraph
+
+_SCHEMA = TypeAdapter[JsonObject](JsonObject)
 
 
 def is_state_graph(value: object) -> TypeIs[Compilable]:
@@ -14,17 +18,22 @@ def is_state_graph(value: object) -> TypeIs[Compilable]:
 
 
 def shape_of(graph: object) -> GraphShape:
-    """Compile an uncompiled `StateGraph` without a checkpointer and read its nodes and edges.
+    """Compile an uncompiled `StateGraph` without a checkpointer and read its nodes, its edges
+    and its input's JSON Schema.
 
-    Entry nodes are the targets of edges from the start node. Raises `NotAGraph` for anything
-    that is not a `StateGraph`, for one that does not compile, and for one with a conditional
-    edge from the start node.
+    Entry nodes are the targets of edges from the start node. The input schema is read only
+    when the graph was given an `input_schema` of its own; otherwise LangGraph would describe
+    the whole state as the input, with every key a later node writes marked required.
+
+    Raises `NotAGraph` for anything that is not a `StateGraph`, for one that does not compile,
+    and for one with a conditional edge from the start node.
     """
     if not is_state_graph(graph):
         message = f"a workflow builder must return an uncompiled StateGraph, not {graph!r}"
         raise NotAGraph(message)
     try:
-        drawn = graph.compile().get_graph()
+        compiled = graph.compile()
+        drawn = compiled.get_graph()
     except ValueError as exc:
         message = f"the graph does not compile: {exc}"
         raise NotAGraph(message) from exc
@@ -37,4 +46,9 @@ def shape_of(graph: object) -> GraphShape:
         )
         raise NotAGraph(message)
     entry_nodes = tuple(sorted(target for source, target, _ in edges if source == START))
-    return GraphShape(nodes=nodes, edges=edges, entry_nodes=entry_nodes)
+    input_schema = (
+        None
+        if graph.input_schema is graph.state_schema
+        else _SCHEMA.validate_python(compiled.get_input_jsonschema())
+    )
+    return GraphShape(nodes=nodes, edges=edges, entry_nodes=entry_nodes, input_schema=input_schema)

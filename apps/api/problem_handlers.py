@@ -17,7 +17,7 @@ from core.errors.problem_schema import PROBLEM_MEDIA_TYPE, Problem
 from core.logging import setup_logger
 from core.statemachine import InvalidTransition
 from modules.runs import IdempotencyConflict, RunNotFound, RunState, available_actions
-from modules.workflows import UnknownVersion, UnknownWorkflow
+from modules.workflows import InvalidInput, UnknownVersion, UnknownWorkflow
 
 logger = setup_logger(__name__)
 
@@ -29,6 +29,7 @@ STATUS_OF: tuple[tuple[type[BaseError], HTTPStatus], ...] = (
     (UnknownVersion, HTTPStatus.NOT_FOUND),
     (InvalidTransition, HTTPStatus.CONFLICT),
     (IdempotencyConflict, HTTPStatus.UNPROCESSABLE_CONTENT),
+    (InvalidInput, HTTPStatus.UNPROCESSABLE_CONTENT),
     (NotReady, HTTPStatus.SERVICE_UNAVAILABLE),
 )
 METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")

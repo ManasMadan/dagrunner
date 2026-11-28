@@ -14,6 +14,12 @@ class Triage(TypedDict, total=False):
     severity: str
 
 
+class TriageInput(TypedDict):
+    """An input type of its own, smaller than the state."""
+
+    ticket: str
+
+
 class Node(Protocol):
     """A graph node: a function of the state that returns an update."""
 
@@ -47,6 +53,11 @@ class Builder(Protocol):
 def triage_graph() -> Builder:
     """Start a graph over the `Triage` state."""
     return StateGraph(Triage)
+
+
+def typed_graph() -> Builder:
+    """Start a graph over the `Triage` state that declares `TriageInput` as its input."""
+    return StateGraph(Triage, input_schema=TriageInput)
 
 
 def keep(state: Triage) -> Triage:
@@ -115,3 +126,22 @@ def test_a_graph_that_does_not_compile_raises_not_a_graph() -> None:
     g.add_node("lonely", keep)
     with pytest.raises(NotAGraph, match="compile"):
         shape_of(g)
+
+
+def test_a_graph_without_an_input_type_of_its_own_has_no_input_schema() -> None:
+    """Its input would be the whole state, which tells a caller nothing, so none is kept."""
+    assert shape_of(triage_like()).input_schema is None
+
+
+def test_a_graph_with_an_input_type_has_its_json_schema() -> None:
+    g = typed_graph()
+    g.add_node("classify", keep)
+    g.add_edge(START, "classify")
+    g.add_edge("classify", END)
+    assert shape_of(g).input_schema == {
+        "description": "An input type of its own, smaller than the state.",
+        "properties": {"ticket": {"title": "Ticket", "type": "string"}},
+        "required": ["ticket"],
+        "title": "TriageInput",
+        "type": "object",
+    }

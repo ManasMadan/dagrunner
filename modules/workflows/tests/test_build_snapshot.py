@@ -66,6 +66,7 @@ def test_build_snapshot_resolves_defaults_and_overrides(file: WorkflowFile) -> N
     )
     assert (snap.name, snap.version, snap.description) == ("ticket_triage", 1, file.description)
     assert snap.graph_hash == TRIAGE_SHAPE.graph_hash
+    assert snap.input_schema == TRIAGE_SHAPE.input_schema
 
 
 def test_platform_defaults_apply_when_the_file_gives_none(tmp_path: Path) -> None:
@@ -137,6 +138,14 @@ def cron_with_seconds(file: WorkflowFile, shape: GraphShape) -> tuple[WorkflowFi
     return file.model_copy(update={"schedules": (seconds,)}), shape
 
 
+def schedule_input_that_does_not_fit(
+    file: WorkflowFile, shape: GraphShape
+) -> tuple[WorkflowFile, GraphShape]:
+    (schedule,) = file.schedules
+    wrong = schedule.model_copy(update={"input": {"ticket": "just text"}})
+    return file.model_copy(update={"schedules": (wrong,)}), shape
+
+
 def cron_that_never_fires(file: WorkflowFile, shape: GraphShape) -> tuple[WorkflowFile, GraphShape]:
     (schedule,) = file.schedules
     february_30 = schedule.model_copy(update={"cron": "0 0 30 2 *"})
@@ -168,6 +177,7 @@ def limited_entry_node_with_company(
         (cron_of_six_fields_of_junk, "invalid_cron"),
         (cron_with_seconds, "invalid_cron"),
         (cron_that_never_fires, "invalid_cron"),
+        (schedule_input_that_does_not_fit, "invalid_schedule_input"),
         (entry_nodes_on_two_pools, "step_spans_pools"),
         (limited_entry_node_with_company, "limited_node_not_alone"),
     ],
@@ -185,3 +195,23 @@ def test_a_step_rule_error_on_the_entry_nodes_names_its_code_once(file: Workflow
     assert err.value.detail.startswith("entry nodes: one step runs on several pools")
     assert err.value.message.count("step_spans_pools") == 1
     assert str(err.value) == err.value.message
+
+
+def test_any_schedule_input_passes_when_the_graph_declares_no_input(file: WorkflowFile) -> None:
+    (schedule,) = file.schedules
+    loose = file.model_copy(
+        update={"schedules": (schedule.model_copy(update={"input": {"anything": 1}}),)}
+    )
+    snap = build_snapshot(loose, replace(TRIAGE_SHAPE, input_schema=None), POOLS, DEFAULTS)
+    assert (snap.input_schema, snap.schedules[0].input) == (None, {"anything": 1})
+
+
+def test_a_schedule_input_that_does_not_fit_says_which_schedule_and_why(
+    file: WorkflowFile,
+) -> None:
+    with pytest.raises(RegistrationError) as err:
+        build_snapshot(*schedule_input_that_does_not_fit(file, TRIAGE_SHAPE), POOLS, DEFAULTS)
+    assert err.value.detail == (
+        "schedule 'hourly-tenant-a' has an input that does not fit: "
+        'ticket: "just text" is not of type "object"'
+    )

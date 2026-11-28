@@ -49,6 +49,7 @@ SNAPSHOT = WorkflowSnapshot(
     },
     concurrency=RunConcurrency(max_runs=5, per_tenant_max_runs=None, per_tenant_overrides={}),
     schedules=(ScheduleEntry("nightly", "0 2 * * *", TenantId("a"), {"full": True}),),
+    input_schema={"type": "object", "properties": {"ticket": {"type": "integer"}}},
     graph_hash="g" * 64,
     content_hash="c" * 64,
 )

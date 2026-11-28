@@ -329,8 +329,8 @@ curl -s 'localhost:8000/dead-letters?tenant_id=acme'
 {"items":[{"run_id":"01a21f78-5a53-7382-b6ad-5dbe82dbe0ad","workflow":"ticket_triage","version":1,"tenant_id":"acme","node":"send","attempt":5,"error":{"type":"HTTPStatusError","message":"Server error '503 Service Unavailable' for url 'http://external:8001/deliveries'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/503","permanent":false,"node":"send"},"finished_at":"2026-11-28T00:05:36.616767Z"}],"next_cursor":null}
 ```
 
-The rest: `GET /workflows` (each workflow's versions, entry nodes, nodes with their pools, and
-schedules), `GET /state-machines` (the run machine as data), `GET /healthz` and `GET /readyz`.
+The rest: `GET /workflows` (each workflow's versions, entry nodes, nodes with their pools,
+schedules, and the JSON Schema of its input), `GET /state-machines` (the run machine as data), `GET /healthz` and `GET /readyz`.
 
 ## Writing a workflow
 

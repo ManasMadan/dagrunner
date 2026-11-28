@@ -20,15 +20,19 @@ class VideoUpdate(TypedDict, total=False):
 
 
 @with_config(ConfigDict(strict=True))
-class _VideoInput(TypedDict):
-    """The input a run starts with, checked strictly: `"4"` is not a number of chunks."""
+class VideoInput(TypedDict):
+    """The input a run starts with, checked strictly here: `"4"` is not a number of chunks.
+
+    It is also the graph's `input_schema`, so the platform refuses an input of the wrong
+    shape at submit, before a run exists.
+    """
 
     video_id: str
     chunks: int
     work_per_chunk: int
 
 
-_INPUT = TypeAdapter(_VideoInput)
+_INPUT = TypeAdapter(VideoInput)
 
 
 class VideoState(TypedDict):

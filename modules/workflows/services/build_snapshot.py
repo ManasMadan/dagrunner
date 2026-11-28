@@ -8,7 +8,7 @@ from dataclasses import asdict, replace
 
 from croniter import croniter
 
-from core.types import TenantId
+from core.types import JsonObject, TenantId
 from modules.retry import RetrySettings
 from modules.workflows.dto.graph_shape_dto import GraphShape
 from modules.workflows.dto.node_concurrency_dto import NodeConcurrency
@@ -27,6 +27,7 @@ from modules.workflows.schemas.retry_file import RetryFile
 from modules.workflows.schemas.run_concurrency_file import RunConcurrencyFile
 from modules.workflows.schemas.schedule_file import ScheduleFile
 from modules.workflows.schemas.workflow_file import WorkflowFile
+from modules.workflows.services.check_input import input_problems
 from modules.workflows.services.pool_for_step import pool_for_step
 
 CRON_FIELDS = 5
@@ -38,8 +39,8 @@ def build_snapshot(
     """Resolve every node's settings and check the file against the graph and the pools.
 
     Raises `RegistrationError` with one of the codes `unknown_node`, `no_pool`, `unknown_pool`,
-    `resources_exceed_pool`, `duplicate_schedule`, `invalid_cron`, `step_spans_pools` or
-    `limited_node_not_alone`.
+    `resources_exceed_pool`, `duplicate_schedule`, `invalid_cron`, `invalid_schedule_input`,
+    `step_spans_pools` or `limited_node_not_alone`.
     """
     unknown = sorted(set(file.nodes) - set(shape.nodes))
     if unknown:
@@ -56,7 +57,8 @@ def build_snapshot(
         entry_nodes=shape.entry_nodes,
         nodes=nodes,
         concurrency=_run_concurrency(file.concurrency),
-        schedules=_schedules(file.schedules),
+        schedules=_schedules(file.schedules, shape.input_schema),
+        input_schema=shape.input_schema,
         graph_hash=shape.graph_hash,
         content_hash="",
     )
@@ -137,13 +139,26 @@ def _run_concurrency(file: RunConcurrencyFile | None) -> RunConcurrency | None:
     return RunConcurrency(file.max_runs, file.per_tenant.max_runs, overrides)
 
 
-def _schedules(files: tuple[ScheduleFile, ...]) -> tuple[ScheduleEntry, ...]:
-    """Check the schedule names are unique and each cron has five valid fields and fires (UTC)."""
+def _schedules(
+    files: tuple[ScheduleFile, ...], input_schema: JsonObject | None
+) -> tuple[ScheduleEntry, ...]:
+    """Check the schedule names are unique, each cron has five valid fields and fires (UTC),
+    and each input fits the graph's input schema.
+
+    A schedule's input is checked here rather than when it fires: a run the scheduler starts
+    has no caller to refuse, so a bad input would only show up as a failed run every tick.
+    """
     repeated = sorted(name for name, n in Counter(s.name for s in files).items() if n > 1)
     if repeated:
         raise RegistrationError("duplicate_schedule", f"schedule names used twice: {repeated}")
     for schedule in files:
         _check_cron(schedule.name, schedule.cron)
+        problems = [] if input_schema is None else input_problems(input_schema, schedule.input)
+        if problems:
+            message = (
+                f"schedule {schedule.name!r} has an input that does not fit: {'; '.join(problems)}"
+            )
+            raise RegistrationError("invalid_schedule_input", message)
     return tuple(ScheduleEntry(s.name, s.cron, TenantId(s.tenant_id), s.input) for s in files)
 
 

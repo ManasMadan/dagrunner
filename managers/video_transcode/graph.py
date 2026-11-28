@@ -9,6 +9,7 @@ from typing import Protocol
 from langgraph.graph import END, START, StateGraph
 
 from managers.video_transcode.nodes import (
+    VideoInput,
     VideoState,
     VideoUpdate,
     publish,
@@ -41,7 +42,7 @@ class _VideoGraph(Protocol):
 
 def _video_graph() -> _VideoGraph:
     """Start a graph over `VideoState`."""
-    return StateGraph(VideoState)
+    return StateGraph(VideoState, input_schema=VideoInput)
 
 
 @workflow("video_transcode", version=1)
