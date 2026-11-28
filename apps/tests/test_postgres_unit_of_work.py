@@ -6,6 +6,7 @@ from apps.postgres_unit_of_work import PostgresUnitOfWork, make_uow_factory
 from core.database.engine import create_engine_for
 from modules.dispatch.protocols import DispatchUnitOfWorkFactory
 from modules.runs.protocols import RunsUnitOfWorkFactory
+from modules.schedules.protocols import SchedulesUnitOfWorkFactory
 from modules.workflows.protocols import WorkflowsUnitOfWorkFactory
 
 
@@ -17,7 +18,8 @@ def test_one_factory_serves_every_module() -> None:
     runs: RunsUnitOfWorkFactory = factory
     workflows: WorkflowsUnitOfWorkFactory = factory
     dispatch: DispatchUnitOfWorkFactory = factory
-    for make in (runs, workflows, dispatch):
+    schedules: SchedulesUnitOfWorkFactory = factory
+    for make in (runs, workflows, dispatch, schedules):
         with make() as uow:
             assert isinstance(uow, PostgresUnitOfWork)
             assert isinstance(uow.session, Session)
