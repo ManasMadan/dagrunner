@@ -104,8 +104,8 @@ comment. Compose overrides the hosts, `POOL` and `HEALTH_FILE` per service.
 | `LOG_LEVEL` | `INFO` | The lowest level logged |
 | `EXTERNAL_DB_PATH` | `external.sqlite3` | The external service's SQLite file |
 | `EXTERNAL_HOST`, `EXTERNAL_PORT` | `127.0.0.1`, `8001` | Where the external service listens |
-| `EXTERNAL_URL` | `http://127.0.0.1:8001` | Where ticket_triage sends its replies |
-| `EXTERNAL_TIMEOUT_S` | `10.0` | How long ticket_triage waits on the external service before the send times out and retries |
+| `EXTERNAL_URL` | `http://127.0.0.1:8001` | Where ticket_triage sends its replies and the helpdesk workflow carries out approved actions |
+| `EXTERNAL_TIMEOUT_S` | `10.0` | How long ticket_triage and the helpdesk workflow wait on the external service before a call times out and retries |
 | `HELPDESK_DB_PATH` | `helpdesk.sqlite3` | The helpdesk's SQLite file: tickets, threads and the delivery keys it has seen |
 | `HELPDESK_HOST`, `HELPDESK_PORT` | `127.0.0.1`, `8002` | Where the helpdesk listens |
 | `DAGRUNNER_API_URL` | `http://127.0.0.1:8000` | Where the helpdesk reaches dagrunner's API, from its server |
@@ -346,8 +346,8 @@ curl -s -X POST localhost:8000/runs/01a21f78-11ac-75fc-8e6d-b421fea817d1/approva
 ```
 
 An approve can also carry `response`, any JSON object, for the paused node to read: the helpdesk
-workflow takes `{"reply": "...", "resolution": "closed" | "open"}` there, the admin's edited reply
-and outcome. The platform stores it with the approval, shows it under `approvals` in the run's
+workflow takes the admin's decision there (`{"type": "decision", "thread", "reply", "action",
+"close"}`) or word that the customer wrote again (`{"type": "customer_replied", "thread"}`). The platform stores it with the approval, shows it under `approvals` in the run's
 detail and never looks inside; a reject ignores it.
 
 A second decision, or any action the run does not allow, is a conflict that says what the run
@@ -440,9 +440,11 @@ LangGraph running one step in one process: nodes that run in the same step must 
 a node with its own limit runs alone in its step. A new worker pool is one entry in
 `workflows/pools.yaml` plus one Compose service with `POOL=<name>`.
 
-`managers/helpdesk` is the second sample with a human in it: it answers a product question from
-a short FAQ with no admin, and for anything else delivers an acknowledgement at once, drafts a reply
-and waits for an admin, whose edited reply and resolution come back in the approval's `response`.
+`managers/helpdesk` is the second sample with a human in it: one run per ticket that lives until
+an admin closes the ticket. It answers a product question from a short FAQ with no admin, and
+for anything else delivers an acknowledgement at once; then, turn by turn, the LLM proposes a
+reply and at most one action (a refund or a password reset, as tool calls), the run pauses, and
+the admin's decision comes back in the approval's `response`. A customer reply resumes it too.
 Its README has the graph and the mock's rules.
 
 To try a graph without the stack: `uv run python -m managers.ticket_triage --input ticket.json

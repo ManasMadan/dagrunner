@@ -1,11 +1,11 @@
 name: helpdesk
 version: 1
-description: Answer a product question from the FAQ, or acknowledge a ticket and send a reply an admin approved.
+description: Answer or work a ticket with an admin, turn by turn, until the admin closes it.
 defaults:
   runs_on: 1c0.5m
   resources: {cpu: 250m, memory: 256Mi}
   timeout: 120s
   retry: {max_attempts: 3, initial_delay: 1s, backoff_factor: 2, max_delay: 60s}
 nodes:
-  send:
+  act:
     retry: {max_attempts: 5}

@@ -1,13 +1,14 @@
-"""The shapes helpdesk works with: its state, the LLM's classification, the admin's response and
-the helpdesk's answer to a delivery."""
+"""The shapes helpdesk works with: its state, the proposal and decision of each turn, the LLM's
+classification, the admin's response, and the answers to a delivery and an action."""
 
-from typing import Literal, NotRequired, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, with_config
+
+from core.types import JsonObject
 
 type Category = Literal["platform", "billing", "technical", "account", "security", "other"]
 type Severity = Literal["low", "medium", "high"]
-type Resolution = Literal["answered", "open", "closed"]
 
 
 class TicketDict(TypedDict):
@@ -42,19 +43,75 @@ class DeliveryDict(TypedDict):
     duplicate: bool
 
 
+@with_config(ConfigDict(extra="forbid"))
+class ThreadEntry(TypedDict):
+    """One message of the ticket's thread, as the LLM reads it. Extra keys are refused where
+    the helpdesk sends a thread back."""
+
+    author: Literal["customer", "admin", "assistant"]
+    body: str
+
+
+class ActionDict(TypedDict):
+    """An action the LLM suggests: the tool, its button noun and the arguments it gave."""
+
+    tool: str
+    label: str
+    args: JsonObject
+
+
+class Proposal(TypedDict):
+    """What review pauses with: the next step the LLM proposes, for the admin to decide.
+
+    `customer_messages` counts the customer entries of the thread it was made from, so the
+    helpdesk can tell it is behind a reply that came in while the run was busy.
+    """
+
+    turn: int
+    waiting_on: Literal["admin", "customer"]
+    customer_messages: int
+    classification: ClassificationDict
+    draft: str | None
+    action: ActionDict | None
+    suggest_close: bool
+    close_reason: str | None
+
+
+class Plan(TypedDict):
+    """The LLM's answer to the propose prompt, read into plain JSON."""
+
+    draft: str | None
+    action: ActionDict | None
+    close_reason: str | None
+
+
+class Decision(TypedDict):
+    """What act carries out. `decided_by` is None for the assistant's own answer."""
+
+    reply: str | None
+    action: Literal["approve", "reject"] | None
+    close: bool
+    decided_by: str | None
+
+
 class HelpdeskState(TypedDict):
     """The graph's state. A node reads only what an earlier node has written.
 
-    `reply` is the answer or the draft, then the reply as the admin approved it.
-    `acknowledgement` and `approved_by` are there only on the path through review.
+    `turn` counts the decisions taken so far. `proposal` is there from the first propose on,
+    so the auto-answer's act runs without one. `decision` is None after a customer reply, which
+    sends the run back to propose with nothing to carry out. `delivery` is the last one.
     """
 
     ticket: TicketDict
     classification: ClassificationDict
+    turn: int
+    thread: list[ThreadEntry]
+    proposal: Proposal
+    decision: NotRequired[Decision | None]
+    actions_done: list[JsonObject]
+    actions_declined: list[str]
+    closed: bool
     acknowledgement: NotRequired[DeliveryDict]
-    approved_by: NotRequired[str]
-    reply: str
-    resolution: Resolution
     delivery: NotRequired[DeliveryDict]
 
 
@@ -62,10 +119,14 @@ class HelpdeskUpdate(TypedDict, total=False):
     """What a node returns: the keys it writes."""
 
     classification: ClassificationDict
+    turn: int
+    thread: list[ThreadEntry]
+    proposal: Proposal
+    decision: Decision | None
+    actions_done: list[JsonObject]
+    actions_declined: list[str]
+    closed: bool
     acknowledgement: DeliveryDict
-    approved_by: str
-    reply: str
-    resolution: Resolution
     delivery: DeliveryDict
 
 
@@ -76,16 +137,31 @@ class Classification(BaseModel):
     severity: Severity
 
 
-class ReviewResponse(BaseModel):
-    """What the admin sends with an approve: the reply as edited, and whether the ticket closes.
-
-    A missing reply means the draft as it is, and a missing resolution means closed.
-    """
+class DecisionResponse(BaseModel):
+    """The admin's decision, sent with an approve: the thread as the helpdesk has it, the reply
+    (None sends no message), what to do with the suggested action, and whether to close."""
 
     model_config = ConfigDict(extra="forbid")
 
-    reply: str | None = None
-    resolution: Literal["closed", "open"] = "closed"
+    type: Literal["decision"]
+    thread: list[ThreadEntry]
+    reply: str | None
+    action: Literal["approve", "reject"] | None
+    close: bool
+
+
+class CustomerRepliedResponse(BaseModel):
+    """The helpdesk's approve when the customer wrote again: re-plan with the new thread."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["customer_replied"]
+    thread: list[ThreadEntry]
+
+
+type ReviewResponse = Annotated[
+    DecisionResponse | CustomerRepliedResponse, Field(discriminator="type")
+]
 
 
 class DeliveryAnswer(BaseModel):
@@ -95,3 +171,10 @@ class DeliveryAnswer(BaseModel):
     key: str
     received_at: str
     duplicate: bool
+
+
+class ExternalAnswer(BaseModel):
+    """The external service's answer to an action, parsed where it enters; its ID is the
+    action's reference."""
+
+    delivery_id: str

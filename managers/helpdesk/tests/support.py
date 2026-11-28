@@ -4,12 +4,16 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Literal, NoReturn, Protocol, TypeIs
+from uuid import UUID
 
+import httpx
 from fastapi import FastAPI, Header, HTTPException
+from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.messages import BaseMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import StateGraph
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from core.types import JsonObject, RunId, TenantId
 from modules.graph.dto.segment_binding_dto import SegmentBinding
@@ -31,17 +35,46 @@ def ticket_input(subject: str, description: str, ticket_id: str = "T-1001") -> J
 
 
 QUESTION = ticket_input("How do I export my data?", "I need all my projects as CSV for our audit.")
-BILLING = ticket_input("Refund", "I was charged twice for November.")
+BILLING = ticket_input("Refund", "I was charged twice for November, $49.")
+LOCKED = ticket_input("Locked out", "I can't log in, password not working.")
+
+
+class ExternalService:
+    """The real external service, served on loopback for a test."""
+
+    def __init__(self, url: str) -> None:
+        """Keep where it listens."""
+        self.url = url
+
+    def deliveries(self) -> list[dict[str, object]]:
+        """List what it stored, as `GET /deliveries` gives it."""
+        return LISTED.validate_json(httpx.get(f"{self.url}/deliveries").content)
+
+
+LISTED = TypeAdapter(list[dict[str, object]])
+
+
+class ActionTaken(BaseModel):
+    """The action a reply reports: the tool, its button noun and the external reference."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tool: str
+    label: str
+    reference: str
 
 
 class DeliveryBody(BaseModel):
-    """The body of a delivery, as the helpdesk takes it."""
+    """The body of a delivery, as the helpdesk takes it: every key on every delivery."""
+
+    model_config = ConfigDict(extra="forbid")
 
     ticket_id: str
     kind: Literal["acknowledgement", "reply"]
-    body: str
+    body: str | None
     resolution: Literal["answered", "open", "closed"] | None
     decided_by: str | None
+    action: ActionTaken | None
 
 
 class Delivery(BaseModel):
@@ -156,6 +189,29 @@ def compiled(build: Callable[[], object]) -> Compiled:
     return graph.compile(checkpointer=InMemorySaver())
 
 
-def thread() -> RunnableConfig:
-    """Return the config for a new thread."""
-    return {"configurable": {"thread_id": str(uuid.uuid4())}}
+def thread(*callbacks: BaseCallbackHandler) -> RunnableConfig:
+    """Return the config for a new thread, with callbacks that every LLM call inside reaches."""
+    return {"configurable": {"thread_id": str(uuid.uuid4())}, "callbacks": list(callbacks)}
+
+
+class Prompts(BaseCallbackHandler):
+    """Keeps the first line of every prompt a chat model is sent, to count the LLM calls."""
+
+    def __init__(self) -> None:
+        """Start with no prompts seen."""
+        super().__init__()
+        self.first_lines: list[str] = []
+
+    def on_chat_model_start(
+        self,
+        serialized: dict[str, object],
+        messages: list[list[BaseMessage]],
+        *,
+        run_id: UUID,
+        parent_run_id: UUID | None = None,
+        tags: list[str] | None = None,
+        metadata: dict[str, object] | None = None,
+        **kwargs: object,
+    ) -> None:
+        """Keep the first line of each prompt's first message."""
+        self.first_lines.extend(prompt[0].text.partition("\n")[0] for prompt in messages)

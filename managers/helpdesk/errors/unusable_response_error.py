@@ -15,4 +15,4 @@ class UnusableResponse(HelpdeskError, PermanentError):
 
     def __init__(self, reason: str) -> None:
         """Name what was wrong with the response."""
-        super().__init__(f"the approval's response is not {{reply, resolution}}: {reason}")
+        super().__init__(f"the approval's response is not a decision or a customer reply: {reason}")

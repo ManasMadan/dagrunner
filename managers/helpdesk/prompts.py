@@ -7,7 +7,7 @@ that instruction, so a real model is sent nothing that exists only for the mock.
 from functools import cache
 from pathlib import Path
 
-from managers.helpdesk.schemas import ClassificationDict, TicketDict
+from managers.helpdesk.schemas import ClassificationDict, ThreadEntry, TicketDict
 
 FAQ_PATH = Path(__file__).parent / "knowledge" / "faq.md"
 
@@ -26,10 +26,18 @@ ACKNOWLEDGE_INSTRUCTION = (
     "ticket ID, say which team has it and when to expect a reply, sooner for high severity. "
     "It was classified as"
 )
-DRAFT_INSTRUCTION = "Write a short, friendly reply to this support ticket, which was classified as"
+PROPOSE_INSTRUCTION = (
+    "Draft the next short, friendly reply to the customer on this support ticket, answering "
+    "the thread below. Call at most one tool. Call close_ticket when the customer's problem "
+    "looks solved. Never promise an action you did not call a tool for. Done lists the actions "
+    "already taken and Declined the ones an admin refused; do not call either again. "
+    "It was classified as"
+)
 # The line `ticket_text` puts before the ticket. The mock rules read only what follows it, so a
 # word in an instruction or the help articles can never decide the answer.
 TICKET_LINE = "\nTicket:\n"
+# The line the propose prompt puts between the ticket and the thread.
+THREAD_LINE = "\nThread:\n"
 
 
 def ticket_text(ticket: TicketDict) -> str:
@@ -47,6 +55,24 @@ def classified_prompt(
     return (
         f"{instruction} {classification['category']}, {classification['severity']} severity."
         f"\n{ticket_text(ticket)}"
+    )
+
+
+def propose_prompt(
+    ticket: TicketDict,
+    classification: ClassificationDict,
+    thread: list[ThreadEntry],
+    done: list[str],
+    declined: list[str],
+) -> str:
+    """Write the propose prompt: the instruction and classification, the actions taken and
+    refused, the ticket, then the thread one `author: body` entry per line."""
+    head = classified_prompt(PROPOSE_INSTRUCTION, ticket, classification)
+    instruction, _, ticket_block = head.partition(TICKET_LINE)
+    lines = "\n".join(f"{entry['author']}: {entry['body']}" for entry in thread)
+    return (
+        f"{instruction}\nDone: {', '.join(done) or 'none'}\n"
+        f"Declined: {', '.join(declined) or 'none'}{TICKET_LINE}{ticket_block}{THREAD_LINE}{lines}"
     )
 
 

@@ -2,13 +2,18 @@ import json
 import re
 
 import pytest
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage
 
 from managers.helpdesk.errors import UnknownPrompt
 from managers.helpdesk.mock_llm import (
     ANSWER_FOOTER,
+    DRAFTS,
     FAQ_KEYWORDS,
     NO_ANSWER,
+    REFUND_DECLINED_DRAFT,
+    REFUND_DRAFT,
+    RESET_DRAFT,
+    SIGN_OFF,
     acknowledgement,
     answer_from_faq,
     classify_ticket_text,
@@ -18,12 +23,12 @@ from managers.helpdesk.prompts import (
     ACKNOWLEDGE_INSTRUCTION,
     ANSWER_INSTRUCTION,
     CLASSIFY_INSTRUCTION,
-    DRAFT_INSTRUCTION,
     classified_prompt,
     faq,
+    propose_prompt,
     ticket_text,
 )
-from managers.helpdesk.schemas import TicketDict
+from managers.helpdesk.schemas import ClassificationDict, ThreadEntry, TicketDict
 
 TICKET: TicketDict = {
     "id": "T-1001",
@@ -115,8 +120,102 @@ def test_the_receipt_names_the_ticket_team_and_when() -> None:
 
 
 def ask(prompt: str) -> str:
-    """Send one prompt to the responder."""
-    return helpdesk_responder([HumanMessage(prompt)])
+    """Send one prompt that is answered with text to the responder."""
+    answer = helpdesk_responder([HumanMessage(prompt)])
+    assert isinstance(answer, str)
+    return answer
+
+
+BILLING: ClassificationDict = {"category": "billing", "severity": "low"}
+
+
+def propose(
+    *messages: str, done: tuple[str, ...] = (), declined: tuple[str, ...] = ()
+) -> AIMessage:
+    """Ask for a proposal on a thread of alternating customer and admin messages."""
+    thread: list[ThreadEntry] = [
+        {"author": "customer" if i % 2 == 0 else "admin", "body": body}
+        for i, body in enumerate(messages)
+    ]
+    prompt = propose_prompt(TICKET, BILLING, thread, list(done), list(declined))
+    answer = helpdesk_responder([HumanMessage(prompt)])
+    assert isinstance(answer, AIMessage)
+    return answer
+
+
+def calls(message: AIMessage) -> list[tuple[str, dict[str, object]]]:
+    """The tool calls of an answer, as (name, args)."""
+    return [(call["name"], dict(call["args"])) for call in message.tool_calls]
+
+
+@pytest.mark.parametrize(
+    "message", ["Thanks!", "Thank you so much", "It works now.", "Sorted, that's all"]
+)
+def test_thanks_suggests_closing(message: str) -> None:
+    """The customer saying it is solved gets a sign-off and a close_ticket call."""
+    answer = propose(message)
+    assert answer.text == SIGN_OFF
+    assert calls(answer) == [("close_ticket", {"reason": "The customer says it is solved."})]
+
+
+@pytest.mark.parametrize(
+    ("message", "amount"),
+    [
+        ("I was charged twice for November, $49.", 49.0),
+        ("Please refund 12.50 to me", 12.5),
+        ("Refund me, order 1234", None),
+    ],
+)
+def test_a_refund_request_calls_issue_refund_with_the_amount(
+    message: str, amount: float | None
+) -> None:
+    """A refund word calls issue_refund with the message and the first amount in it."""
+    answer = propose(message)
+    assert answer.text == REFUND_DRAFT
+    assert calls(answer) == [("issue_refund", {"reason": message, "amount_usd": amount})]
+
+
+def test_a_locked_account_calls_reset_password() -> None:
+    """An account word calls reset_password."""
+    answer = propose("I can't log in, password not working.")
+    assert answer.text == RESET_DRAFT
+    assert calls(answer) == [
+        ("reset_password", {"reason": "I can't log in, password not working."})
+    ]
+
+
+@pytest.mark.parametrize("listed", ["done", "declined"])
+def test_a_tool_done_or_declined_is_not_proposed_again(listed: str) -> None:
+    """Once a refund was done or declined the same words get a draft with no tool."""
+    tools = {listed: ("issue_refund",)}
+    answer = propose("I was charged twice", **tools)
+    assert calls(answer) == []
+    expected = REFUND_DECLINED_DRAFT if listed == "declined" else DRAFTS["billing"]
+    assert answer.text == expected
+
+
+def test_a_declined_reset_falls_to_the_category_draft() -> None:
+    """A declined reset gets the category's draft and no tool."""
+    answer = propose("password still broken", declined=("reset_password",))
+    assert (answer.text, calls(answer)) == (DRAFTS["billing"], [])
+
+
+def test_only_the_last_customer_message_is_read() -> None:
+    """An earlier refund request does not make every later turn propose a refund."""
+    answer = propose("I was charged twice", "Refunded.", "When will it\narrive?")
+    assert (answer.text, calls(answer)) == (DRAFTS["billing"], [])
+    # A body over several lines is read whole.
+    assert calls(propose("Hello\nI was locked out")) == [
+        ("reset_password", {"reason": "Hello\nI was locked out"})
+    ]
+
+
+def test_a_thread_with_no_customer_message_gets_the_category_draft() -> None:
+    """With nothing from the customer, no rule but the category's draft matches."""
+    prompt = propose_prompt(TICKET, BILLING, [], [], [])
+    answer = helpdesk_responder([HumanMessage(prompt)])
+    assert isinstance(answer, AIMessage)
+    assert (answer.text, answer.tool_calls) == (DRAFTS["billing"], [])
 
 
 def test_the_responder_tells_the_four_prompts_apart() -> None:
@@ -130,10 +229,7 @@ def test_the_responder_tells_the_four_prompts_apart() -> None:
         )
     )
     assert receipt.startswith("Hi ana")
-    draft = ask(
-        classified_prompt(DRAFT_INSTRUCTION, TICKET, {"category": "billing", "severity": "low"})
-    )
-    assert draft.startswith("Thanks for writing in about billing.")
+    assert propose("Hello there").text == DRAFTS["billing"]
 
 
 @pytest.mark.parametrize(
