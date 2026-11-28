@@ -149,6 +149,18 @@ There are two separate guarantees, and one window I cannot close.
   the person debugging a failed run is the person calling this API, and there is no auth layer
   whose callers it would need hiding from.
 
+## The helpdesk: approval inside the tool
+
+The helpdesk workflow loops until the admin closes a ticket. Each turn the LLM reads the thread
+and either drafts a reply or calls a tool. A refund or a password reset changes something outside
+the helpdesk, so I put the human approval inside the tool call, not in the LLM's choices or the
+graph's routing: the only executor for those tools calls `request_approval` with the exact call
+(tool and arguments) right before the side effect, and runs it only on an explicit approve. A
+prompt injection in a ticket can make the LLM call `issue_refund`, but it cannot get past that
+pause. The approved call runs as a task with a per-turn idempotency key, so a crash after the
+refund still gives one refund. The reply is a second step, drafted from what actually happened,
+and the LLM never closes a ticket on its own; it can only suggest it.
+
 ## Limitations
 
 The README lists every known limitation. The ones that follow from the choices above:

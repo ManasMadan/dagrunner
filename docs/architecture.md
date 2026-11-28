@@ -32,6 +32,7 @@ with a different command.
 | `worker-1c0.5m` ×2, `worker-2c2m` ×1 | Consume their pool's queue one run at a time and drive the graph in a child process. A pool is named by cores and memory in GB. |
 | `external` | The simulated external service on port 8001, with fault switches and key-based dedupe. |
 | `lgtm` | Grafana, Loki, Tempo and Prometheus in one container; Grafana on port 3000. |
+| `helpdesk` | The helpdesk demo app on port 8002: customer pages and the admin console. Every ticket is one run of the `helpdesk` workflow; the app submits it, reads it, decides its pauses and takes its replies on `POST /deliveries`. |
 
 ## The rule everything follows
 
