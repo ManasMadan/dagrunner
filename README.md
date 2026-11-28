@@ -136,7 +136,7 @@ make demo-all    # all twelve, in order, stopping at the first failure (about 6 
 | `demo-7` | A run crosses pools | `split` and `publish` on `1c0.5m`, `transcode` on `2c2m`, two hand-offs, progress seen part way |
 | `demo-8` | A checkpoint inside a node | The `2c2m` worker killed mid-`transcode`; the retry resumes at the chunk it had reached |
 | `demo-9` | Cancel during `transcode` | `cancelled` within a heartbeat plus the grace; `publish` never runs |
-| `demo-10` | Cron | The `demo-every-minute` schedule makes exactly one run for the next tick |
+| `demo-10` | Cron | With the `nightly` schedule's next fire moved three days back, the scheduler makes exactly one catch-up run, then schedules the next night |
 | `demo-11` | A node limit | Of two video runs the second waits in `ready` until the first leaves `transcode` |
 | `demo-12` | Version pinning | A version 1 run finishes without `verify` after version 2 is loaded; a new run gets version 2 |
 
@@ -156,10 +156,11 @@ Some details of how they work, since they reach into the stack:
   `docker kill --signal SIGKILL` and start the service again.
 - **External faults** go through the external service's `POST /admin/faults`, and every demo that
   sets one resets it on exit.
-- **The cron schedule runs all the time.** `video_transcode` carries a `demo-every-minute`
-  schedule for tenant `demo`, and `transcode` allows one run at a time across every tenant, so
-  for part of each minute the cron run holds the slot. Demos 7, 8, 9 and 11 wait for the slot
-  with generous deadlines rather than assuming it is free, and demo 11 checks only its own two
+- **The cron schedule fires once a day.** `video_transcode` carries a `nightly` schedule
+  (03:00 UTC) for tenant `demo`, so an idle stack stays idle. Demo 10 moves its next fire time
+  into the past rather than waiting for the night. `transcode` allows one run at a time across
+  every tenant, so demos 7, 8, 9 and 11 still wait for the slot with generous deadlines rather
+  than assuming it is free (demo 10's run may hold it), and demo 11 checks only its own two
   runs' history (the second was dispatched to `transcode` after the first left it) rather than
   timings.
 - **Version 2 stays loaded.** Demo 12 registers version 2 of video_transcode with
@@ -504,8 +505,12 @@ manager.
   effect is covered only by its idempotency key.
 - Nodes that run in the same step must share a pool, and a node with a concurrency limit runs
   alone in its step.
-- Moving a run to another pool costs a queue hop and a new child process, so a graph that
-  alternates pools on every node pays that each time.
+- Every segment is a new child process, and starting Python with LangGraph and LangChain
+  imported takes about three seconds; a queue hop adds milliseconds on top. A run pays that once
+  per segment, and a new segment starts wherever the pool changes or a node with a concurrency
+  limit comes next. A mock ticket is two segments (`send` has a limit), so it takes about six
+  seconds end to end on an idle stack, and a graph that alternates pools on every node pays the
+  start-up on each.
 - Stopping before a node relies on LangGraph's run-time `interrupt_before`, which is documented
   for stepping through a graph. Contract tests pin its behaviour, and a LangGraph upgrade must
   pass them.
@@ -513,8 +518,9 @@ manager.
 - A workflow's run limit can be exceeded briefly when a run resumes after approval, since a run
   waiting for approval holds no slot.
 - One run per worker process; throughput scales by adding replicas.
-- `resources` are requests checked against the pool's size at registration; the hard cap is the
-  worker container's limit.
+- `resources` are not enforced per node. They are checked against the pool's size at
+  registration, so a node cannot ask for more than one worker has; the only hard cap is the
+  worker container's own limit.
 - A run's final state is capped at 256 KB.
 - LangGraph's checkpoint tables grow with every run and are not pruned.
 - One scheduler instance is what I tested.
@@ -549,4 +555,11 @@ manager.
 
 ## Time spent
 
-About TODO(time) hours, from the design to these docs.
+About 10 hours in all:
+
+- About 1 hour setting up the repo, its tooling and checks, starting from my own
+  [boilerplate](https://github.com/ManasMadan/boilerplate).
+- About 2 hours on the spec and the plan, including reviewing them.
+- 3 to 4 hours building it, overnight.
+- About 1 hour reviewing the code the next morning.
+- About 2 hours on the fixes from that review and the helpdesk demo UI.

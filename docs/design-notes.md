@@ -4,6 +4,26 @@ These are the reliability decisions behind dagrunner, with the reasons I made th
 design is in `docs/design/2026-11-27-dagrunner-design.md`; the run machine is in
 `docs/state-machines.md`; the processes and the life of a run are in `docs/architecture.md`.
 
+## Why these pieces
+
+- **RabbitMQ for the queue.** Postgres decides everything, so a queue table with `SKIP LOCKED`
+  would also work at this scale, and it is one moving part fewer. I took RabbitMQ for push
+  delivery (idle workers send no queries and a run starts the moment a worker is free), one
+  queue per pool as the routing, `prefetch_count=1` as the one-run-per-worker rule, and the
+  delivery limit with `runs.dead` as the bound on a message that crashes a worker. What it costs
+  is a second store and the gap between a commit and a publish, which the republish job closes.
+  The spec's section 4 has the longer version.
+- **FastAPI for the API.** Request bodies are pydantic models, so every input is parsed at the
+  edge, and the OpenAPI document comes from the same models, which is what the fuzz test drives.
+  Endpoints are sync, like the rest of the code; an async framework would buy nothing when every
+  handler is a short database transaction. Flask would need validation and the schema written
+  separately; Django brings an ORM and an admin I would not use.
+- **Postgres for state.** Runs, steps, approvals, history, schedules and LangGraph's checkpoints
+  live in one database, so a state change and its history row commit together, advisory locks
+  serialise the limit checks, and JSONB holds inputs and results without a second store.
+  LangGraph ships a Postgres checkpointer, so the checkpoints need no adapter of mine. SQLite
+  cannot take writes from many processes at once, and Redis has no transactions across tables.
+
 ## Queue semantics
 
 Delivery is at least once, and I made every consumer safe to receive a message twice rather than

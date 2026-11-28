@@ -6,12 +6,12 @@ Date: 2026-11-27. Status: design, before implementation.
 
 dagrunner is a backend service that runs agentic workflows durably. A workflow is a LangGraph graph: its nodes are plain Python functions, and which node runs next is decided at run time, often by what an LLM returned. Callers submit a run over HTTP with a tenant ID and get a run ID back at once; workers execute the graph in the background and survive crashes, restarts and failing external services.
 
-Four requirements shape the design:
+Three requirements shape the design, and one choice of mine sits beside them:
 
 1. A workflow is a graph whose path can differ from run to run, not a fixed pipeline.
 2. A node can be CPU-heavy, so each node may name the worker pool it runs on and the resources it needs.
 3. State is checkpointed after every node, and work can also be checkpointed inside a node, so nothing finished is redone and the progress of a long run is visible.
-4. Runs reach workers through a dedicated message broker.
+4. Runs reach workers through a message broker, RabbitMQ, rather than a queue table in Postgres. This is my choice, not a requirement; section 4 says why and what it costs.
 
 In short, it is a job platform for AI workflows and CPU-heavy work. LangGraph supplies the graph model, the routing, the checkpoints and the pause for a human. dagrunner is everything around that: the API, the queue, the workers, recovery, retries, idempotency, limits and observability. Callers send a tenant ID and the service does no authentication of its own. The code is kept plain on purpose: each part should be readable on its own, with no hidden machinery on the critical path.
 
@@ -38,7 +38,7 @@ Beyond the core:
 - Workflows are LangGraph graphs; the path through one is chosen at run time.
 - A pool and resources per node, with the run moving between worker pools at node boundaries.
 - Checkpoints after every node and inside a node, and progress reporting for long nodes.
-- RabbitMQ as the dedicated broker.
+- RabbitMQ as the broker that carries runs to worker pools.
 - A dead-letter list and replay, concurrency limits (per workflow, per workflow per tenant, per node, per node per tenant), workflow versioning, metrics and tracing.
 - Cron schedules, declared per workflow.
 - Cancelling a run, which kills a running node promptly.
@@ -70,6 +70,9 @@ Each workflow is a LangGraph `StateGraph` written in Python. A worker takes a ru
 
 **B. A fixed DAG of tasks, with LangGraph only inside individual tasks.**
 A YAML file lists tasks and their `depends_on`, and the engine dispatches each task on its own. I did not choose it because a DAG runs the same shape every time, while an agentic workflow's path depends on what the LLM decides: which node comes next, whether a step repeats, whether a human is needed. A skippable step in a fixed pipeline is not the same thing, and LangGraph already models the real thing well.
+
+**The queue: RabbitMQ, or a queue table in Postgres.**
+Postgres already decides every state change, so a `SELECT ... FOR UPDATE SKIP LOCKED` queue table would work at this scale and is one moving part fewer. I chose RabbitMQ anyway, for what it gives a pool of workers without code of mine: workers are woken by a push instead of each polling the database, so idle workers cost no queries and a run starts as soon as one is free; one queue per pool is the routing, so a worker only ever sees runs for its own size; `prefetch_count=1` gives each worker exactly one run; and the delivery limit with a dead-letter queue bounds a message that crashes a worker before it can claim the run. The price is a second store to run and the gaps between the two: a publish can be lost after a commit, so the scheduler republishes runs left `dispatched`, and the database, never the broker, decides what a message means. If I had to cut a moving part, this is the one: the `Producer` and `Consumer` protocols (section 18) are where a Postgres queue would plug in.
 
 **C. Adopt an engine (Temporal, Hatchet, LangGraph's own server).**
 Any of them passes the acceptance scenarios. Rejected because the queue semantics and recovery behaviour are the substance of this project; adopting an engine would mean configuring them rather than building them.
