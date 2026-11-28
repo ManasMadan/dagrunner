@@ -8,6 +8,7 @@ from core.errors import BaseError
 from core.types import JsonObject, RunId, TenantId
 from modules.runs.dto.approval_request_dto import ApprovalRequest
 from modules.runs.dto.progress_dto import Progress
+from modules.runs.dto.resume_dto import Resume
 from modules.runs.enums.run_state import RunState
 from modules.runs.enums.trigger import Trigger
 
@@ -39,9 +40,10 @@ class Run:
     step_started_at: datetime | None
     progress: Progress | None
     node_attempts: Mapping[str, int]
+    segment_attempts: int
     retry_at: datetime | None
     approval_request: ApprovalRequest | None
-    resume: JsonObject | None
+    resume: Resume | None
     dispatched_at: datetime | None
     traceparent: str | None
     created_at: datetime

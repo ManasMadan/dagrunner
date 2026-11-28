@@ -1,0 +1,8 @@
+name: fanned_pools
+version: 1
+description: The fanned graph with piece on the large pool.
+defaults:
+  runs_on: 1c0.5m
+nodes:
+  piece:
+    runs_on: 2c2m

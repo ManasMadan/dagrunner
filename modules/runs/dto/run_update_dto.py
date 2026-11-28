@@ -8,6 +8,7 @@ from core.errors import BaseError
 from core.types import JsonObject
 from modules.runs.dto.approval_request_dto import ApprovalRequest
 from modules.runs.dto.progress_dto import Progress
+from modules.runs.dto.resume_dto import Resume
 
 
 class RunUpdate(TypedDict, total=False):
@@ -25,9 +26,10 @@ class RunUpdate(TypedDict, total=False):
     step_started_at: datetime | None
     progress: Progress | None
     node_attempts: Mapping[str, int]
+    segment_attempts: int
     retry_at: datetime | None
     approval_request: ApprovalRequest | None
-    resume: JsonObject | None
+    resume: Resume | None
     result: JsonObject | None
     error: BaseError | None
     dispatched_at: datetime | None

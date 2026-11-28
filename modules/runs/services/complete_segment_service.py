@@ -114,9 +114,14 @@ class CompleteSegment:
                 # A run that failed a node before carries that error; a success clears it.
                 update: RunUpdate = {"result": result, "error": None, "finished_at": now}
                 return self._fire(uow, run, outcome, update)
-            case Paused(node=node, payload=payload):
-                request = ApprovalRequest(node, payload, now)
-                return self._fire(uow, run, outcome, {"approval_request": request, "resume": None})
+            case Paused(node=node, payload=payload, interrupt_id=interrupt_id):
+                request = ApprovalRequest(node, payload, now, interrupt_id)
+                asked: RunUpdate = {
+                    "approval_request": request,
+                    "resume": None,
+                    "segment_attempts": 0,
+                }
+                return self._fire(uow, run, outcome, asked)
             case _:
                 # A release hands the run back. A cancel for a run that is not cancelling is
                 # refused by the run machine.
@@ -153,26 +158,38 @@ class CompleteSegment:
             # The class leaves it retryable, but the graph's shape will not change on a retry.
             error = BaseError(violation.detail, type=violation.code, permanent=True)
             return self._fail_run(uow, run, error, now)
-        update: RunUpdate = {"pool": pool, "segment_nodes": outcome.next_nodes}
+        update: RunUpdate = {
+            "pool": pool,
+            "segment_nodes": outcome.next_nodes,
+            "segment_attempts": 0,
+        }
         return self._fire(uow, run, outcome, update)
 
     def _failed(
         self, uow: RunsUnitOfWork, run: Run, outcome: NodeFailed, now: datetime
     ) -> Run | None:
-        """Charge an attempt to the failed nodes, record a step each, and retry or fail."""
+        """Charge an attempt to the failed nodes, or to the segment, and retry or fail.
+
+        Each charged node gets a failed step. With no node to charge, the attempt is the
+        segment's: no node failed, so none gets a step, but the attempt still counts, or a
+        segment that keeps dying between nodes would retry forever (spec section 6, point 14).
+        """
         snapshot = pinned_snapshot(uow, run)
         charged = charged_nodes(run, outcome)
-        attempt = 1 + max(run.node_attempts.get(node, 0) for node in charged)
+        update: RunUpdate = {"error": outcome.error}
+        if charged:
+            attempt = 1 + max(run.node_attempts.get(node, 0) for node in charged)
+            update["node_attempts"] = {**run.node_attempts, **dict.fromkeys(charged, attempt)}
+            for node in charged:
+                uow.steps.append(failed_step(run, snapshot, node, attempt, outcome.error, now))
+        else:
+            attempt = run.segment_attempts + 1
+            update["segment_attempts"] = attempt
         # Nodes in one step share a pool but not their retry settings; I take the first charged
-        # node's on purpose, so one failure gets one decision rather than one per node.
-        retry = snapshot.nodes[charged[0]].retry
+        # node's on purpose, so one failure gets one decision rather than one per node. The
+        # segment's attempts go by the settings of the first node it started at.
+        retry = snapshot.nodes[(charged or run.segment_nodes)[0]].retry
         decision = self._retry_policy.decide(retry, attempt, outcome.error)
-        for node in charged:
-            uow.steps.append(failed_step(run, snapshot, node, attempt, outcome.error, now))
-        update: RunUpdate = {
-            "error": outcome.error,
-            "node_attempts": {**run.node_attempts, **dict.fromkeys(charged, attempt)},
-        }
         if decision.retry:
             update["retry_at"] = now + timedelta(seconds=decision.delay_s)
         else:
@@ -206,17 +223,15 @@ class CompleteSegment:
 
 
 def charged_nodes(run: Run, outcome: NodeFailed) -> tuple[str, ...]:
-    """The nodes a failure costs an attempt: the one named, else those running, else the
-    nodes the segment started at.
+    """The nodes a failure costs an attempt: the one named, else those running, else none.
 
-    With no node running, the child died before its first node began or between two nodes.
-    The run row does not record which node was next, so the nodes the segment started at stand
-    in for it. Something has to be charged: a crash that cost no attempt could repeat forever
-    (spec section 6, point 14, and section 12 on a crash using up an attempt).
+    With no node running, the segment failed before its first node began, between two nodes,
+    or after its last. The nodes the segment started at may have finished already, so they
+    are not charged; the caller charges the segment instead.
     """
     if outcome.node is not None:
         return (outcome.node,)
-    return run.current_nodes or run.segment_nodes
+    return run.current_nodes
 
 
 def failed_step(

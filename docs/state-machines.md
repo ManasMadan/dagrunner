@@ -78,7 +78,7 @@ stateDiagram-v2
 
 ### What is recorded for the run
 
-A stop reason wins over a report; a report wins over how the child exited.
+A stop reason wins over a report, except that a pause the child reported wins over a shutdown or a timeout; a report wins over how the child exited.
 
 | How the segment ended | Recorded as |
 |---|---|
@@ -93,3 +93,4 @@ A stop reason wins over a report; a report wins over how the child exited.
 | Stopped for `cancel` | `Cancelled` |
 | Stopped for `lost` | nothing; another worker owns the run |
 | Stopped for `shutdown` | `Released` |
+| Stopped for `shutdown` or `timeout` after the child reported a pause | `Paused` |

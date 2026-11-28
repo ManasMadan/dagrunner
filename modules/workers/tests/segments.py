@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 
 from apps.postgres_unit_of_work import PostgresUnitOfWork
 from core.types import JsonObject, RunId, new_run_id
-from modules.runs import Run, RunState, RunStep, RunUpdate
+from modules.runs import Resume, Run, RunState, RunStep, RunUpdate
 from modules.workflows import WorkflowSnapshot
 from tests.support.builders import new_run
 from tests.support.registration import register_samples
@@ -72,7 +72,7 @@ def next_segment(
     nodes: Sequence[str],
     *,
     from_state: RunState = RunState.RUNNING,
-    resume: JsonObject | None = None,
+    resume: Resume | None = None,
     node_attempts: Mapping[str, int] | None = None,
 ) -> Run:
     """Claim the run for its next segment on `pool`, starting at `nodes`, as a worker would."""
@@ -114,3 +114,23 @@ def steps(uow_factory: UowFactory, run_id: RunId) -> list[RunStep]:
     """Read the run's step rows, oldest first."""
     with uow_factory() as uow:
         return list(uow.steps.for_run(run_id))
+
+
+class RecordingNodes:
+    """Notes what the runner tells its node listener, in order."""
+
+    def __init__(self) -> None:
+        """Start with nothing heard."""
+        self.heard: list[str] = []
+
+    def node_started(self, run: Run, node: str) -> None:
+        """Note the start."""
+        self.heard.append(f"start {node}")
+
+    def node_finished(self, run: Run, node: str, *, failed: bool) -> None:
+        """Note the finish, and whether it failed."""
+        self.heard.append(f"{'fail' if failed else 'finish'} {node}")
+
+    def close(self) -> None:
+        """Note the end of the segment."""
+        self.heard.append("close")

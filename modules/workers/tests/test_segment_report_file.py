@@ -12,7 +12,7 @@ from modules.workers.services.segment_report_file import read_report, write_repo
 ERROR = BaseError("boom", type="RuntimeError", permanent=False, node="b", traceback="tb")
 REPORTS: list[SegmentReport] = [
     Finished({"ran": ["a"], "n": 1.5}),
-    Paused("gate", {"question": "carry on?"}),
+    Paused("gate", {"question": "carry on?"}, "i-1"),
     Stopped(("heavy", "slot")),
     NodeFailed("b", ERROR),
     NodeFailed(None, BaseError("gone", type="no_graph", permanent=True)),

@@ -8,6 +8,7 @@ from core.clock import Clock
 from core.logging import setup_logger
 from core.types import RunId
 from modules.runs.dto.approval_record_dto import ApprovalRecord
+from modules.runs.dto.resume_dto import Resume
 from modules.runs.dto.run_dto import Run
 from modules.runs.dto.run_update_dto import RunUpdate
 from modules.runs.enums.run_event import RunEvent
@@ -60,17 +61,7 @@ class DecideApproval:
             if run is None:
                 raise RunNotFound(run_id)
             now = self._clock.now()
-            update: RunUpdate = {"approval_request": None}
-            if decision == "approve":
-                event = RunEvent.APPROVE
-                update["resume"] = {
-                    "decision": decision,
-                    "decided_by": decided_by,
-                    "comment": comment,
-                }
-            else:
-                event = RunEvent.REJECT
-                update["finished_at"] = now
+            event = RunEvent.APPROVE if decision == "approve" else RunEvent.REJECT
             # Both checks come before the event is fired, so no listener hears of a change that
             # is then rolled back. The machine's refusal comes first: a run that is not waiting
             # is told so, whatever its request.
@@ -78,6 +69,15 @@ class DecideApproval:
             request = run.approval_request
             if request is None:
                 raise AwaitingWithoutRequest(run_id)
+            update: RunUpdate = {"approval_request": None}
+            if event is RunEvent.APPROVE:
+                # Tied to the pause it answers, so it can never resume a later gate.
+                update["resume"] = Resume(
+                    request.interrupt_id,
+                    {"decision": decision, "decided_by": decided_by, "comment": comment},
+                )
+            else:
+                update["finished_at"] = now
             decided = fired_under_lock(
                 self._transitioner.fire(uow, run, event, update, detail={"decided_by": decided_by}),
                 run_id,

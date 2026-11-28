@@ -13,6 +13,7 @@ from core.statemachine import InvalidTransition
 from core.types import new_run_id
 from modules.runs import (
     AwaitingWithoutRequest,
+    Resume,
     Run,
     RunEvent,
     RunNotFound,
@@ -99,7 +100,10 @@ def test_approve_stores_the_decision_writes_the_record_and_dispatches(h: Harness
     h.clock.advance(30)
     run = h.decide.execute(paused.id, "approve", "ana", "looks right")
     assert (run.state, run.approval_request) == (RunState.READY, None)
-    assert run.resume == {"decision": "approve", "decided_by": "ana", "comment": "looks right"}
+    # The decision names the pause it answers, so it can resume only that one.
+    assert run.resume == Resume(
+        "i-1", {"decision": "approve", "decided_by": "ana", "comment": "looks right"}
+    )
     assert h.runs.read(run) == run
     with h.uow_factory() as uow:
         [record] = uow.approvals.for_run(run.id)

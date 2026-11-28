@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from core.errors import BaseError
 from core.errors.problem_schema import Problem
 from core.types import JsonObject
-from modules.runs import Progress, RunEvent
+from modules.runs import Progress, Resume, RunEvent
 from modules.runs.schemas.run_accepted import RunAccepted
 from modules.runs.schemas.run_detail import RunDetail
 from tests.support.run_states import RunStates
@@ -157,7 +157,9 @@ def test_get_run_shows_everything_about_it(api: TestClient, runs: RunStates) -> 
     """The detail holds the run's state, records, history and what may be done next."""
     run = runs.paused({"draft": "hi"})
     run = runs.fire(
-        run, RunEvent.APPROVE, {"resume": {"decision": "approve"}, "approval_request": None}
+        run,
+        RunEvent.APPROVE,
+        {"resume": Resume("i-1", {"decision": "approve"}), "approval_request": None},
     )
     run = runs.claimed(runs.fire(run, RunEvent.DISPATCH), "w2")
     run = runs.at_nodes(run, ("c",))

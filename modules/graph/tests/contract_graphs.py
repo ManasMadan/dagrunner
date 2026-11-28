@@ -4,7 +4,7 @@ import itertools
 import operator
 import os
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Annotated, Literal, Protocol, TypedDict
 
@@ -79,6 +79,12 @@ class Builder[S](Protocol):
         """Add an edge; a list of start nodes waits for all of them."""
         ...
 
+    def add_conditional_edges(
+        self, source: str, path: Callable[[S], str], path_map: list[str]
+    ) -> object:
+        """Add an edge whose target `path` picks at run time."""
+        ...
+
     def compile(self, checkpointer: PostgresSaver) -> Graph[S]:
         """Compile the graph against a checkpointer."""
         ...
@@ -134,6 +140,28 @@ def gated(saver: PostgresSaver) -> Graph[Ran]:
         return {"decision": decision}
 
     return chain(["a", "gate", "c"], {"a": record("a"), "gate": gate, "c": record("c")}, saver)
+
+
+def looped_gate(saver: PostgresSaver, failures: list[str]) -> Graph[Ran]:
+    """Build gate -> gate -> end: one gate node that pauses on each of its two visits.
+
+    The first visit raises once after it is approved, while `failures` holds an entry.
+    """
+
+    def gate(state: Ran) -> Ran:
+        interrupt({"visit": len(state.get("ran", [])) + 1})
+        if failures:
+            raise RuntimeError(failures.pop())
+        return {"ran": ["gate"]}
+
+    def again(state: Ran) -> str:
+        return "gate" if len(state.get("ran", [])) < 2 else END
+
+    builder = ran_builder()
+    builder.add_node("gate", gate)
+    builder.add_edge(START, "gate")
+    builder.add_conditional_edges("gate", again, ["gate", END])
+    return builder.compile(checkpointer=saver)
 
 
 def fan(saver: PostgresSaver, seen: list[tuple[str, str]]) -> Graph[Ran]:

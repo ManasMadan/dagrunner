@@ -1,0 +1,5 @@
+name: gated_twice
+version: 1
+description: Run a, then two gates one after the other, then c.
+defaults:
+  runs_on: 1c0.5m

@@ -76,6 +76,7 @@ class RunModel(Base):
     step_started_at: Mapped[datetime | None] = mapped_column(Timestamp, nullable=True)
     progress: Mapped[object] = mapped_column(JSONB, nullable=True)
     node_attempts: Mapped[object] = mapped_column(JSONB, nullable=False)
+    segment_attempts: Mapped[int] = mapped_column(Integer, nullable=False)
     retry_at: Mapped[datetime | None] = mapped_column(Timestamp, nullable=True)
     approval_request: Mapped[object] = mapped_column(JSONB, nullable=True)
     resume: Mapped[object] = mapped_column(JSONB, nullable=True)

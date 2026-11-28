@@ -299,19 +299,19 @@ There are two machines: the run, and the worker's supervision of one segment. No
 | `admit` | queued | ready | `AdmitRuns`, when the workflow-level limits allow | `pool` (the pool of `segment_nodes`) |
 | `dispatch` | ready | dispatched | `DispatchRuns`, when the node-level limits allow | `dispatched_at` |
 | `claim` | dispatched | running | `ClaimRun` | `segment + 1`, `worker_id`, `heartbeat_at`, `started_at` on the first claim |
-| `hand_off` | running | ready | `CompleteSegment`: the graph stopped before a node that needs another pool or its own slot | `pool`, `segment_nodes` |
-| `pause_for_approval` | running | awaiting_approval | `CompleteSegment`: the graph paused | `approval_request`; clears any earlier `resume` |
+| `hand_off` | running | ready | `CompleteSegment`: the graph stopped before a node that needs another pool or its own slot | `pool`, `segment_nodes`; clears the segment's attempts |
+| `pause_for_approval` | running | awaiting_approval | `CompleteSegment`: the graph paused | `approval_request` (with the ID LangGraph gave the pause); clears any earlier `resume` and the segment's attempts |
 | `succeed` | running | succeeded | `CompleteSegment`: the graph finished | `result`, `finished_at` |
-| `schedule_retry` | running | retry_wait | `CompleteSegment`: a retryable failure with attempts left | `error`, `retry_at`, the node's attempt count |
+| `schedule_retry` | running | retry_wait | `CompleteSegment`: a retryable failure with attempts left | `error`, `retry_at`, the node's attempt count (the segment's when no node was running) |
 | `fail` | running | failed | `CompleteSegment`: permanent failure, attempts used up, out of memory | `error`, `finished_at` |
 | `release` | running | ready | `CompleteSegment`, on graceful shutdown | clears `worker_id` |
 | `request_cancel` | running | cancelling | `CancelRun` | |
 | `confirm_cancel` | cancelling | cancelled | `CompleteSegment`, or the dead-worker check | `finished_at` |
 | `retry_due` | retry_wait | ready | the due-retries job | clears `retry_at` |
-| `approve` | awaiting_approval | ready | `DecideApproval` | `resume` (the decision), clears `approval_request` |
+| `approve` | awaiting_approval | ready | `DecideApproval` | `resume` (the decision and the ID of the pause it answers), clears `approval_request` |
 | `reject` | awaiting_approval | rejected | `DecideApproval` | `finished_at`, clears `approval_request` |
 | `cancel` | queued, ready, dispatched, retry_wait, awaiting_approval | cancelled | `CancelRun` | `finished_at`, clears `approval_request` |
-| `replay` | failed | queued | `ReplayRun` | clears `error`, `finished_at` and the attempt counts; keeps `segment_nodes` |
+| `replay` | failed | queued | `ReplayRun` | clears `error`, `finished_at` and the attempt counts, the segment's included; keeps `segment_nodes` |
 
 A dead worker fires the same `schedule_retry` or `fail` as any other failure, with the error `worker_lost`.
 
@@ -334,13 +334,16 @@ While a worker runs one segment it is in one of four states, held in memory: `st
 | Stopped for `cancel` | `confirm_cancel` |
 | Stopped for `lost` | nothing; another worker owns the run |
 | Stopped for `shutdown` | `release` |
+| Stopped for `shutdown` or `timeout`, after the child reported a pause | `pause_for_approval` |
+
+The last row covers a child that exited with its report between two of the parent's polls: LangGraph has saved that pause, and releasing the run would throw the report away.
 
 ## 10. Data model
 
 Six tables of ours, managed by Alembic, plus LangGraph's checkpoint tables, created by its own `setup()`. IDs are UUIDv7 (`uuid.uuid7()`), timestamps are `timestamptz`. Each table's SQLAlchemy model lives in the `models/` folder of the module that owns it: `workflow_versions` and `schedules` in `modules/workflows`; `runs`, `run_steps`, `approvals` and `state_history` in `modules/runs`. The declarative base is in `core/database`, and `migrations/env.py` imports every model file so Alembic sees all six.
 
 - **`workflow_versions`**: `name`, `version` (primary key together), `settings` (JSON: the resolved settings of every node, the entry nodes, schedules, limits, the input schema), `graph_hash`, `content_hash`, `loaded_at`.
-- **`runs`**: `id`, `workflow_name`, `workflow_version`, `tenant_id`, `state`, `input`, `result`, `error`, `idempotency_key`, `request_hash`, `trigger` (`api` or `cron`), `schedule_name`, `schedule_fire_at`, `pool`, `segment_nodes`, `segment`, `worker_id`, `heartbeat_at`, `current_nodes`, `step_started_at`, `progress`, `node_attempts`, `retry_at`, `approval_request`, `resume`, `dispatched_at`, `traceparent`, `created_at`, `started_at`, `finished_at`. Unique on (`tenant_id`, `idempotency_key`) where the key is set. Unique on (`workflow_name`, `schedule_name`, `schedule_fire_at`) where the trigger is `cron`.
+- **`runs`**: `id`, `workflow_name`, `workflow_version`, `tenant_id`, `state`, `input`, `result`, `error`, `idempotency_key`, `request_hash`, `trigger` (`api` or `cron`), `schedule_name`, `schedule_fire_at`, `pool`, `segment_nodes`, `segment`, `worker_id`, `heartbeat_at`, `current_nodes`, `step_started_at`, `progress`, `node_attempts`, `segment_attempts`, `retry_at`, `approval_request`, `resume`, `dispatched_at`, `traceparent`, `created_at`, `started_at`, `finished_at`. Unique on (`tenant_id`, `idempotency_key`) where the key is set. Unique on (`workflow_name`, `schedule_name`, `schedule_fire_at`) where the trigger is `cron`.
 - **`run_steps`**: `id`, `run_id`, `node`, `attempt`, `outcome` (`succeeded`, `failed` or `paused`), `error`, `pool`, `worker_id`, `started_at`, `finished_at`. One row is appended each time a node finishes. It is a record, not a state.
 - **`approvals`**: `id`, `run_id`, `node`, `payload`, `decision`, `decided_by`, `comment`, `requested_at`, `decided_at`. One row is written when a gate is decided.
 - **`schedules`**: `workflow_name`, `name` (primary key together), `cron`, `tenant_id`, `input`, `next_fire_at`.
@@ -415,7 +418,7 @@ These steps are the supervision machine of section 9. The worker keeps that stat
 
 1. Import the managers and build the graph registered for the run's workflow and version. A missing one is a retryable `workflow_version_not_available` error.
 2. Compile it with LangGraph's `PostgresSaver`; the thread ID is the run ID.
-3. Read the checkpoint to decide the input: no checkpoint means a fresh run, so pass the run's `input`; a pending pause plus a stored `resume` means pass that decision; anything else means continue, so pass nothing.
+3. Read the checkpoint to decide the input: no checkpoint means a fresh run, so pass the run's `input`; a pending pause plus a stored `resume` for that same pause (matched on the ID LangGraph gives each pause) means pass that decision; a pending pause with no decision for it means the platform never recorded it (the worker died after LangGraph saved the pause and before the report), so do not run the graph and report the pause again; anything else means continue, so pass nothing.
 4. Work out where this segment must stop: before every node that belongs to another pool or has a limit, except the nodes it is starting at; and after every limited node.
 5. Stream the graph with those stops and `durability="sync"`. As each node starts, record it on the run row (`current_nodes`, `step_started_at`); as each finishes, append a `run_steps` row. Every write is guarded on the segment number.
 6. When the stream ends, read the checkpoint again and write a report: finished with the final state; paused with the approval payload; stopped with the next nodes (`CompleteSegment` looks their pool up in the snapshot); or failed with the node and the classified error.
@@ -448,7 +451,7 @@ def transcode(state: VideoState) -> dict:
 
 **Errors.** A node fails permanently on `PermanentError` (raised on purpose by workflow code), a validation error, an HTTP 4xx other than 408 and 429, out of memory, or an exception carrying an integer `status_code` of 400, 401, 403, 404 or 422, which is how the LLM providers' SDKs report a refused request. Everything else retries, including a provider's 408, 409, 429 and 5xx and its connection and timeout errors. The classifier runs in the child, where the exception object exists: the default rules in one class, and the provider status in a second class that wraps it and can only make a result permanent, so the platform needs no provider's SDK.
 
-**Retry delay.** `min(max_delay, initial_delay × backoff_factor^(attempt−1))`, multiplied by a random factor between 0.5 and 1. `max_attempts` counts the first try and is per node. A worker crash uses up an attempt of the node that was running, which is what stops a node that keeps killing its worker from looping forever.
+**Retry delay.** `min(max_delay, initial_delay × backoff_factor^(attempt−1))`, multiplied by a random factor between 0.5 and 1. `max_attempts` counts the first try and is per node. A worker crash uses up an attempt of the node that was running, which is what stops a node that keeps killing its worker from looping forever. A failure with no node running (before the first node, between two, or after the last) uses up an attempt of the segment instead, counted in `segment_attempts` under the retry settings of the first node the segment started at: no node failed, so none gets a failed step or an attempt, but the segment cannot loop forever either. A hand-off or a pause starts that count afresh.
 
 ## 13. Concurrency limits
 

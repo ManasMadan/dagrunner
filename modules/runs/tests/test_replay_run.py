@@ -49,6 +49,7 @@ class Harness:
             "error": ERROR,
             "finished_at": self.clock.now(),
             "node_attempts": {"b": 3},
+            "segment_attempts": 1,
         }
         return self.runs.fire(running, RunEvent.FAIL, update)
 
@@ -76,6 +77,7 @@ def test_replay_queues_a_failed_run_again_and_asks_for_admission(h: Harness) -> 
     failed = h.failed()
     run = h.replay.execute(failed.id)
     assert (run.state, run.error, run.finished_at, run.node_attempts) == (Q, None, None, {})
+    assert run.segment_attempts == 0
     assert (run.pool, run.segment_nodes, run.segment) == (failed.pool, ("b",), failed.segment)
     assert h.runs.read(run) == run
     assert h.runs.events(run)[-1] == "replay"

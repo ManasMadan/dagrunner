@@ -79,6 +79,7 @@ RUN = Run(
     step_started_at=None,
     progress=None,
     node_attempts={},
+    segment_attempts=0,
     retry_at=None,
     approval_request=None,
     resume=None,

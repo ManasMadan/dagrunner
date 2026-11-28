@@ -34,7 +34,7 @@ Ev = SupervisionEvent
     ("reason", "report", "exit", "outcome"),
     [
         (None, REPORT, CLEAN, REPORT),
-        (None, Paused("gate", {}), CLEAN, Paused("gate", {})),
+        (None, Paused("gate", {}, "i-1"), CLEAN, Paused("gate", {}, "i-1")),
         (None, Stopped(("b",)), CLEAN, Stopped(("b",))),
         (None, NodeFailed("b", ERR), CLEAN, NodeFailed("b", ERR)),
         (None, None, ChildExit(1, False), NodeFailed(None, NoResult(1))),
@@ -44,6 +44,11 @@ Ev = SupervisionEvent
         (StopReason.CANCEL, REPORT, CLEAN, Cancelled()),
         (StopReason.LOST, REPORT, CLEAN, None),
         (StopReason.SHUTDOWN, None, KILLED, Released()),
+        (StopReason.SHUTDOWN, REPORT, CLEAN, Released()),
+        (StopReason.SHUTDOWN, Paused("gate", {}, "i-1"), CLEAN, Paused("gate", {}, "i-1")),
+        (StopReason.TIMEOUT, Paused("gate", {}, "i-1"), CLEAN, Paused("gate", {}, "i-1")),
+        (StopReason.CANCEL, Paused("gate", {}, "i-1"), CLEAN, Cancelled()),
+        (StopReason.LOST, Paused("gate", {}, "i-1"), CLEAN, None),
     ],
 )
 def test_decide_outcome(

@@ -25,7 +25,7 @@ ERR = BaseError("boom", type="RuntimeError")
     ("state", "outcome", "will_retry", "event"),
     [
         (R, Finished({}), False, E.SUCCEED),
-        (R, Paused("gate", {}), False, E.PAUSE_FOR_APPROVAL),
+        (R, Paused("gate", {}, "i-1"), False, E.PAUSE_FOR_APPROVAL),
         (R, Stopped(("b",)), False, E.HAND_OFF),
         (R, NodeFailed("b", ERR), True, E.SCHEDULE_RETRY),
         (R, NodeFailed("b", ERR), False, E.FAIL),

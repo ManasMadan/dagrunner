@@ -53,7 +53,7 @@ def test_after_an_approve_the_run_is_dispatched(platform: Platform) -> None:
     run = submit(platform, "gated")
     claimed = platform.claim.execute(run.id, "w1", "1c0.5m")
     assert claimed is not None
-    paused = platform.complete.execute(run.id, claimed.segment, Paused("gate", {"q": 1}))
+    paused = platform.complete.execute(run.id, claimed.segment, Paused("gate", {"q": 1}, "i-1"))
     assert paused is not None
     assert paused.state is RunState.AWAITING_APPROVAL
     queued = platform.producer.depth("runs.1c0.5m")

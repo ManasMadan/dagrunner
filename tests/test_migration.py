@@ -3,18 +3,22 @@
 import ast
 from pathlib import Path
 
+import psycopg
 import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from pydantic import TypeAdapter
+from sqlalchemy.orm import Session
 
 from apps.postgres_unit_of_work import make_uow_factory
 from core.database.base_model import Base, is_ours
 from core.database.engine import create_engine_for
 from core.database.errors import DatabaseError
 from core.types import new_run_id
-from modules.runs import Run, RunEvent
+from modules.runs import Resume, Run, RunEvent, RunFilter
+from modules.runs.repositories.run_repository import PostgresRunRepository
 from modules.runs.runs_module import build_transitioner
 from tests.support.builders import new_run
 from tests.support.database import ALEMBIC_INI, alembic_config, schema_details, tables
@@ -23,6 +27,7 @@ from tests.support.registration import register_samples
 from tests.support.run_states import RunStates
 
 ROOT = Path(__file__).resolve().parents[1]
+STRING_KEYED = TypeAdapter(dict[str, object])
 OUR_TABLES = {
     "workflow_versions",
     "runs",
@@ -126,3 +131,36 @@ def test_a_run_queued_before_creation_set_its_nodes_gets_its_entry_nodes(
         (),
     ]
     engine.dispose()
+
+
+def test_a_request_and_a_decision_stored_before_pause_ids_still_load(db_url: str) -> None:
+    # Rows written before 0003 have no pause ID. They get one no pause has, so the run is
+    # asked for its approval again rather than failing to load; a downgrade takes it back off.
+    command.downgrade(alembic_config(db_url), "0002")
+    request = '{"node": "gate", "payload": {}, "requested_at": "2026-11-27T09:00:00Z"}'
+    with psycopg.connect(db_url, autocommit=True) as connection:
+        connection.execute(
+            "INSERT INTO runs (id, workflow_name, workflow_version, tenant_id, state, input,"
+            " trigger, segment_nodes, segment, current_nodes, node_attempts, created_at,"
+            " approval_request, resume)"
+            " VALUES (%s, 'gated', 1, 'a', 'awaiting_approval', '{}', 'api', '{}', 1, '{}',"
+            " '{}', now(), %s, '{\"decision\": \"approve\"}')",
+            (new_run_id(), request),
+        )
+    command.upgrade(alembic_config(db_url), "head")
+    engine = create_engine_for(db_url)
+    with Session(engine) as session:
+        (run,) = PostgresRunRepository(session).list(RunFilter(), 10, None)
+    engine.dispose()
+    assert run.approval_request is not None
+    assert (run.approval_request.interrupt_id, run.resume, run.segment_attempts) == (
+        "unknown",
+        Resume("unknown", {"decision": "approve"}),
+        0,
+    )
+    command.downgrade(alembic_config(db_url), "0002")
+    with psycopg.connect(db_url) as connection:
+        row = connection.execute("SELECT approval_request, resume FROM runs").fetchone()
+    assert row is not None
+    assert row[1] == {"decision": "approve"}
+    assert "interrupt_id" not in STRING_KEYED.validate_python(row[0])

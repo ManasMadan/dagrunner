@@ -11,7 +11,8 @@ It holds the run's values, the run machine, the transitioner and the operations 
   `NODE_SLOT_STATES`); `Trigger` (what created a run) and `StepOutcome` (how one run of a node
   ended; a step is a record, not a state).
 - `dto/`, one frozen, slotted dataclass per file: `Run` (every column of the `runs` table),
-  `NewRun`, `RunStep`, `Progress`, `ApprovalRequest`, `ApprovalRecord`, `StateChange`
+  `NewRun`, `RunStep`, `Progress`, `ApprovalRequest`, `Resume` (an approved decision and the ID
+  of the pause it answers), `ApprovalRecord`, `StateChange`
   and `Heartbeat` (what a heartbeat tells the worker: `owned`, `cancelling` or `lost`);
   and what a segment can end as: `Finished`, `Paused`, `Stopped`, `NodeFailed`,
   `Cancelled`, `Released`. Two files are not dataclasses, and the conventions test lists
@@ -57,8 +58,11 @@ It holds the run's values, the run machine, the transitioner and the operations 
   `result_max_bytes` (UTF-8 bytes of JSON) fails as `result_too_large`, and a hand-off whose next
   nodes break the step rule fails with the rule's code; neither is a node's fault, so they write
   no step and charge no attempt. `succeed` clears an earlier error. A node failure charges one attempt to the named node, else
-  the nodes running, else the nodes the segment started at, writes a `failed` step for each, and
-  asks the `RetryPolicy` (with the first charged node's settings) whether to wait or fail. In
+  the nodes running, writes a `failed` step for each, and asks the `RetryPolicy` (with the first
+  charged node's settings) whether to wait or fail. A failure with no node running charges the
+  segment instead (`segment_attempts`, under the settings of the segment's first node) and
+  writes no step, because the nodes the segment started at may already have finished; a
+  hand-off or a pause clears that count. In
   `cancelling` every outcome is `confirm_cancel` and nothing else is stored. Every event clears
   `current_nodes`, `step_started_at` and `progress`. After the commit it calls `dispatch()`, and
   `admit(workflow_name)` when the run left "in progress"; a failure in either is logged and passed
@@ -67,14 +71,15 @@ It holds the run's values, the run machine, the transitioner and the operations 
 - `services/`, the three commands a person gives a run. Each reads the run `FOR UPDATE`, so two
   callers go one after the other and the second meets the new state; `fired_under_lock` turns the
   transitioner's None, which a held lock rules out, into `RunMovedUnderLock`. `DecideApproval`
-  fires `approve` (storing the decision as `resume`, for the next segment to hand the graph) or
+  fires `approve` (storing the decision as `resume`, with the ID of the pause it answers, for
+  the next segment to hand the graph) or
   `reject` (which ends the run; the graph is never resumed), clears the request, and writes an
   `ApprovalRecord` from it. A run awaiting approval with no request raises
   `AwaitingWithoutRequest` before any event is fired; of an approve and a reject at once exactly one is recorded and the
   other gets `InvalidTransition`. `CancelRun` fires `request_cancel` on a `running` run, whose
   worker then confirms, and `cancel` on any other unfinished one, clearing any approval request so a
   cancelled run shows no gate left to decide. `ReplayRun` fires `replay` on a
-  `failed` run, queueing it again and clearing its error, `finished_at` and attempt counts. It
+  `failed` run, queueing it again and clearing its error, `finished_at` and attempt counts (the segment's too). It
   keeps its next nodes, so it goes back through admission under the run limits like any run and
   the graph resumes at the failed node. A state that does not allow the command raises
   `InvalidTransition`, an unknown run `RunNotFound`. After the commit an approve calls

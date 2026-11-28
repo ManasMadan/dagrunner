@@ -30,6 +30,7 @@ from modules.runs.repositories.run_codecs import (
     APPROVAL_REQUEST,
     NODE_ATTEMPTS,
     PROGRESS,
+    RESUME,
     dump_error,
     load_error,
 )
@@ -65,9 +66,10 @@ def to_run(row: RunModel) -> Run:
         step_started_at=row.step_started_at,
         progress=PROGRESS.validate_python(row.progress),
         node_attempts=NODE_ATTEMPTS.validate_python(row.node_attempts),
+        segment_attempts=row.segment_attempts,
         retry_at=row.retry_at,
         approval_request=APPROVAL_REQUEST.validate_python(row.approval_request),
-        resume=OPTIONAL_JSON_OBJECT.validate_python(row.resume),
+        resume=RESUME.validate_python(row.resume),
         dispatched_at=row.dispatched_at,
         traceparent=row.traceparent,
         created_at=row.created_at,
@@ -90,7 +92,7 @@ def to_values(update: RunUpdate) -> dict[str, object]:
     if "approval_request" in update:
         values["approval_request"] = dump(APPROVAL_REQUEST, update["approval_request"])
     if "resume" in update:
-        values["resume"] = dump(OPTIONAL_JSON_OBJECT, update["resume"])
+        values["resume"] = dump(RESUME, update["resume"])
     if "result" in update:
         values["result"] = dump(OPTIONAL_JSON_OBJECT, update["result"])
     if "error" in update:
@@ -137,6 +139,7 @@ class PostgresRunRepository:
             segment=0,
             current_nodes=[],
             node_attempts={},
+            segment_attempts=0,
             traceparent=new.traceparent,
             created_at=now,
         )

@@ -64,7 +64,7 @@ _FAILED = NodeFailed("b", BaseError("boom"))
 # `decide_outcome` returns for each, so the doc shows the rule the worker runs.
 OUTCOME_CASES: tuple[tuple[str, StopReason | None, SegmentReport | None, ChildExit], ...] = (
     ("The child reported the graph finished", None, Finished({}), _CLEAN),
-    ("The child reported a pause for approval", None, Paused("gate", {}), _CLEAN),
+    ("The child reported a pause for approval", None, Paused("gate", {}, "i-1"), _CLEAN),
     (
         "The child reported a stop before another pool's or a limited node",
         None,
@@ -79,6 +79,12 @@ OUTCOME_CASES: tuple[tuple[str, StopReason | None, SegmentReport | None, ChildEx
     ("Stopped for `cancel`", StopReason.CANCEL, None, ChildExit(-15, oom_killed=False)),
     ("Stopped for `lost`", StopReason.LOST, None, ChildExit(-15, oom_killed=False)),
     ("Stopped for `shutdown`", StopReason.SHUTDOWN, None, ChildExit(-15, oom_killed=False)),
+    (
+        "Stopped for `shutdown` or `timeout` after the child reported a pause",
+        StopReason.SHUTDOWN,
+        Paused("gate", {}, "i-1"),
+        _CLEAN,
+    ),
 )
 
 
@@ -92,7 +98,8 @@ def outcome_table() -> str:
         [
             "### What is recorded for the run",
             "",
-            "A stop reason wins over a report; a report wins over how the child exited.",
+            "A stop reason wins over a report, except that a pause the child reported wins over a"
+            " shutdown or a timeout; a report wins over how the child exited.",
             "",
             "| How the segment ended | Recorded as |",
             "|---|---|",

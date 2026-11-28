@@ -8,13 +8,13 @@ final state. Inputs start as `{"ran": []}` plus whatever a graph's knobs need.
 import itertools
 import operator
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Annotated, Protocol, TypedDict
 
 from langgraph.func import task
 from langgraph.graph import END, START, StateGraph
-from langgraph.types import interrupt
+from langgraph.types import Send, interrupt
 
 from core.logging import setup_logger
 from core.types import JsonObject
@@ -44,6 +44,7 @@ class Sample(TypedDict, total=False):
     succeed_on_attempt: int
     decision: Decision
     scores: list[float]
+    items: list[str]
 
 
 class TypedInput(TypedDict):
@@ -70,6 +71,12 @@ class Builder(Protocol):
 
     def add_edge(self, start_key: str | list[str], end_key: str) -> object:
         """Add an edge; a list of start nodes waits for all of them."""
+        ...
+
+    def add_conditional_edges(
+        self, source: str, path: Callable[[Sample], list[Send]], path_map: list[str]
+    ) -> object:
+        """Add an edge whose targets `path` picks at run time, here with `Send`."""
         ...
 
 
@@ -156,6 +163,34 @@ def not_json(state: Sample) -> Sample:
     it, while it stores a list in its binary format, which keeps it.
     """
     return {"ran": ["not_json"], "scores": [float("nan")]}
+
+
+def spread(state: Sample) -> list[Send]:
+    """Send each of the state's items to a run of piece of its own, all in one step."""
+    return [Send("piece", {"items": [item]}) for item in state.get("items", [])]
+
+
+def piece(state: Sample) -> Sample:
+    """Record its one item. The item `bad` fails, a moment after its siblings have finished."""
+    (item,) = state.get("items", [])
+    if item == "bad":
+        time.sleep(0.2)
+        message = "piece fails on the item bad"
+        raise RuntimeError(message)
+    return {"ran": [f"piece {item}"]}
+
+
+def fanned_graph() -> Builder:
+    """Run a, then piece once for each item, in one step, then c."""
+    g = sample_graph()
+    g.add_node("a", record("a"))
+    g.add_node("piece", piece)
+    g.add_node("c", record("c"))
+    g.add_edge(START, "a")
+    g.add_conditional_edges("a", spread, ["piece"])
+    g.add_edge("piece", "c")
+    g.add_edge("c", END)
+    return g
 
 
 @task
@@ -284,6 +319,24 @@ def build_two_gates() -> object:
     g.add_edge("g1", END)
     g.add_edge("g2", END)
     return g
+
+
+@workflow("gated_twice", version=1)
+def build_gated_twice() -> object:
+    """Run a, then the gates g1 and g2 one after the other, then c."""
+    return chain(["a", "g1", "g2", "c"], {"g1": gate, "g2": gate})
+
+
+@workflow("fanned", version=1)
+def build_fanned() -> object:
+    """Run a, then piece once for each item with `Send`, then c, all on 1c0.5m."""
+    return fanned_graph()
+
+
+@workflow("fanned_pools", version=1)
+def build_fanned_pools() -> object:
+    """The fanned graph with piece on 2c2m, so the run stops before the fan-out."""
+    return fanned_graph()
 
 
 @workflow("unstorable", version=1)

@@ -21,6 +21,7 @@ from modules.graph.tests.contract_graphs import (
     fan,
     gated,
     killable,
+    looped_gate,
     named,
     stepped,
 )
@@ -188,6 +189,33 @@ def test_a_pause_is_readable_from_the_checkpoint_and_resumes_with_a_decision(
     assert done.next == ()
     assert values["decision"] == {"decision": "approve"}
     assert values["ran"] == ["a", "c"]
+
+
+def test_a_pause_keeps_its_id_through_a_failed_resume_and_a_new_visit_gets_another(
+    savers: Savers, thread: RunnableConfig
+) -> None:
+    """The platform ties a decision to the pause's ID, so the ID must name one visit of a gate.
+
+    A gate that fails after it is approved is still paused under the same ID, so the retry
+    resumes it with the same decision; the gate's next visit pauses under a new one.
+    """
+    graph = looped_gate(savers(), ["fails after approval"])
+
+    def pauses() -> list[str]:
+        return [pause.id for pause in graph.get_state(thread).interrupts]
+
+    drain(graph.stream({"ran": []}, thread, durability="sync"))
+    first = pauses()
+    assert len(first) == 1
+    with pytest.raises(RuntimeError, match="fails after approval"):
+        drain(graph.stream(Command(resume={"decision": "approve"}), thread, durability="sync"))
+    assert pauses() == first
+    drain(graph.stream(Command(resume={"decision": "approve"}), thread, durability="sync"))
+    second = pauses()
+    assert len(second) == 1
+    assert second != first
+    drain(graph.stream(Command(resume={"decision": "approve"}), thread, durability="sync"))
+    assert as_dict(graph.get_state(thread).values)["ran"] == ["gate", "gate"]
 
 
 def test_there_is_no_checkpoint_before_the_first_run(

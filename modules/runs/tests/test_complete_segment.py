@@ -18,6 +18,7 @@ from modules.runs import (
     Paused,
     Progress,
     Released,
+    Resume,
     Run,
     RunEvent,
     RunFilter,
@@ -200,10 +201,14 @@ def test_succeeding_clears_an_earlier_error(h: Harness) -> None:
 def test_paused_stores_the_request_and_clears_an_older_decision(h: Harness) -> None:
     """A pause records what to approve and drops the decision of an earlier gate."""
     dispatched = h.runs.dispatched("gated")
-    update: RunUpdate = {"segment": 1, "worker_id": "w1", "resume": {"decision": "approve"}}
+    update: RunUpdate = {
+        "segment": 1,
+        "worker_id": "w1",
+        "resume": Resume("i-0", {"decision": "approve"}),
+    }
     run = h.runs.fire(dispatched, RunEvent.CLAIM, update)
-    paused = h.record(run, Paused("gate", {"question": "carry on?"}))
-    request = ApprovalRequest("gate", {"question": "carry on?"}, h.clock.now())
+    paused = h.record(run, Paused("gate", {"question": "carry on?"}, "i-1"))
+    request = ApprovalRequest("gate", {"question": "carry on?"}, h.clock.now(), "i-1")
     assert (paused.state, paused.approval_request, paused.resume) == (AA, request, None)
     assert h.steps(run) == []
     assert h.calls.calls == ["dispatch", "admit:gated"]
@@ -286,12 +291,39 @@ def test_a_failure_with_no_node_is_charged_to_the_nodes_that_were_running(h: Har
     assert {(s.worker_id, s.started_at) for s in h.steps(run)} == {("w1", running.step_started_at)}
 
 
-def test_a_failure_before_any_node_is_charged_to_the_segments_first_nodes(h: Harness) -> None:
-    """With no node running, the nodes the segment started at are charged; none had started."""
-    run = h.record(h.runs.running(nodes=("a",)), NodeFailed(None, RETRYABLE))
-    assert run.node_attempts == {"a": 1}
-    (step,) = h.steps(run)
-    assert (step.node, step.worker_id, step.started_at) == ("a", None, None)
+def test_a_failure_with_no_node_running_is_charged_to_the_segment(h: Harness) -> None:
+    """The nodes the segment started at may have finished, so no node is charged or failed."""
+    running = h.owned(h.runs.running(nodes=("a",)), {"node_attempts": {"b": 1}})
+    run = h.record(running, NodeFailed(None, RETRYABLE))
+    assert (run.state, run.node_attempts, run.segment_attempts, h.steps(run)) == (
+        RW,
+        {"b": 1},
+        1,
+        [],
+    )
+    assert h.runs.events(run)[-1] == "schedule_retry"
+
+
+def test_the_segments_last_attempt_fails_the_run(h: Harness) -> None:
+    """The segment's attempts go by its first node's settings: three, for the samples."""
+    running = h.owned(h.runs.running(nodes=("a",)), {"segment_attempts": 2})
+    run = h.record(running, NodeFailed(None, RETRYABLE))
+    assert (run.state, run.segment_attempts, run.finished_at) == (F, 3, h.clock.now())
+
+
+@pytest.mark.parametrize(
+    ("workflow", "outcome"),
+    [
+        ("two_pools", Stopped(("heavy",))),
+        ("gated", Paused("gate", {"question": "carry on?"}, "i-1")),
+    ],
+)
+def test_a_segment_that_gets_through_clears_its_attempts(
+    h: Harness, workflow: str, outcome: SegmentOutcome
+) -> None:
+    """A hand-off or a pause starts the next segment's count afresh."""
+    running = h.owned(h.runs.running(workflow, nodes=("a",)), {"segment_attempts": 2})
+    assert h.record(running, outcome).segment_attempts == 0
 
 
 def test_leaving_running_clears_the_current_nodes_and_progress(h: Harness) -> None:

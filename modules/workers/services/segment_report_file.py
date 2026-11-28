@@ -36,6 +36,7 @@ class _PausedFile(TypedDict):
     kind: Literal["paused"]
     node: str
     payload: JsonObject
+    interrupt_id: str
 
 
 class _StoppedFile(TypedDict):
@@ -89,7 +90,12 @@ def _to_file(report: SegmentReport) -> _ReportFile:
     if isinstance(report, Finished):
         return _FinishedFile(kind="finished", result=report.result)
     if isinstance(report, Paused):
-        return _PausedFile(kind="paused", node=report.node, payload=report.payload)
+        return _PausedFile(
+            kind="paused",
+            node=report.node,
+            payload=report.payload,
+            interrupt_id=report.interrupt_id,
+        )
     if isinstance(report, Stopped):
         return _StoppedFile(kind="stopped", next_nodes=list(report.next_nodes))
     return _NodeFailedFile(kind="node_failed", node=report.node, error=dump_error(report.error))
@@ -100,7 +106,7 @@ def _from_file(path: Path, file: _ReportFile) -> SegmentReport:
     if file["kind"] == "finished":
         return Finished(file["result"])
     if file["kind"] == "paused":
-        return Paused(file["node"], file["payload"])
+        return Paused(file["node"], file["payload"], file["interrupt_id"])
     if file["kind"] == "stopped":
         return Stopped(tuple(file["next_nodes"]))
     error = load_error(file["error"])

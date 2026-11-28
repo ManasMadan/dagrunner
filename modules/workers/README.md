@@ -20,7 +20,9 @@ The supervision itself is an explicit machine (`machines/supervision_machine.py`
 `running`, `stopping`, `done`, moved by `child_started`, `child_exited`, `stop` and
 `child_stopped`. What gets recorded is a table, `decide_outcome` (`services/decide_outcome.py`):
 a stop reason wins (`cancel` is `Cancelled`, `shutdown` is `Released`, `lost` is nothing,
-`timeout` a retryable `timeout`), then the child's report as it is, then how the child died
+`timeout` a retryable `timeout`), except that a `Paused` report wins over `shutdown` and
+`timeout`, because a child that reported a pause had already exited and LangGraph has saved the
+pause; then the child's report as it is, then how the child died
 (`out_of_memory` when the cgroup's `oom_kill` counter rose, which `read_oom_kills` reads,
 `killed` for another signal, `no_result` otherwise). The outcome goes to the complete
 operation and only then is the message acked; any error before that kills the child, is
@@ -54,8 +56,10 @@ watch ends it within a second of the worker going.
 None at once unless the run is `running` in the segment it was started for. It builds the
 graph registered for the run's workflow and version, compiles it with LangGraph's Postgres
 checkpointer (the thread ID is the run ID), and asks `decide_input` what to start with: the
-run's input when there is no checkpoint, the stored decision when the checkpoint is paused,
-and nothing otherwise. `plan_stops` says where to stop: before every node of another pool or
+run's input when there is no checkpoint, the stored decision when the checkpoint is paused at
+the pause that decision was given for, and nothing otherwise. A pause with no decision for it
+is one the platform never recorded (the worker died after LangGraph saved it and before the
+report), so the runner does not stream at all and reports that pause again from the checkpoint. `plan_stops` says where to stop: before every node of another pool or
 with a limit, except the nodes the segment starts at, and after every limited node. It streams
 the graph with those stops and `durability="sync"`, writes `current_nodes` as nodes start and a
 `run_steps` row as each finishes, and clears a node's attempt count when it gets through (a
@@ -65,12 +69,15 @@ too, goes to the `NodeListener` the runner is given, which hears `close()` when 
 ends however it ended; the segment app wires telemetry's `NodeTracer` there. Every
 write is guarded on the segment number; the first one that changes nothing means another
 worker owns the run, and the runner stops and returns None. Events for a task inside a node are
-skipped. A failure of the graph (building or compiling it, an exception the stream raises, or a
+skipped. Running nodes are tracked by task ID, so a node fanned out with `Send` is one node in
+`current_nodes` while any of its tasks runs, each task gets its own step, and the node's attempt
+count is cleared only once none of its tasks is still running or has failed. A failure of the graph (building or compiling it, an exception the stream raises, or a
 final state that makes no report) is classified and reported as `NodeFailed`, charged to the
 one node that was running, or to none when several were. A failure of the runner's own
 bookkeeping (reading an event, writing the run, a step or progress) is raised instead, so the
 child ends without a report and the parent records that it left none. At the end it reads the checkpoint: two pauses in
-one step fail with `multiple_approvals`, one is `Paused`, nodes left to run are `Stopped`, and
+one step fail with `multiple_approvals`, one is `Paused` (with the ID LangGraph gave it), nodes
+left to run are `Stopped` (each named once, though LangGraph lists a node once per `Send`), and
 otherwise the final state, which must be JSON (`result_not_json` if not), is `Finished`.
 
 `ReapDeadWorkers` (`services/reap_dead_workers_service.py`) is the dead-worker check. It reads
@@ -99,7 +106,7 @@ while the child is still importing is noticed too. A fault point ends the child 
 | `SUPERVISION_MACHINE` | the machine, in `machines/` |
 | `plan_stops`, `decide_input`, `decide_outcome` | rules, in `services/` |
 | `ReapDeadWorkers`, `DeadWorkerJob` | the dead-worker check and its scheduler job, in `services/` |
-| `WorkersError`, `PausedWithoutDecision`, `MalformedReport`, `ResultNotJson`, `NoResult`, `OutOfMemory`, `ChildKilled`, `NodeTimedOut`, `WorkerLost` | errors, in `errors/` |
+| `WorkersError`, `MalformedReport`, `ResultNotJson`, `NoResult`, `OutOfMemory`, `ChildKilled`, `NodeTimedOut`, `WorkerLost` | errors, in `errors/` |
 
 These are importable from `modules.workers`, which loads no LangGraph. The runner, the report
 file, the parent watch, the worker loop, the launcher and `read_oom_kills` are imported by

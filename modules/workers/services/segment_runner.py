@@ -105,8 +105,12 @@ class _Ended(Enum):
 
 
 class _TaskEvent(TypedDict):
-    """One event of `stream_mode="tasks"`. A start has no `result`; a finish has all three."""
+    """One event of `stream_mode="tasks"`. A start has no `result`; a finish has all three.
 
+    `id` is the task's own: a node fanned out with `Send` runs as several tasks of one name.
+    """
+
+    id: str
     name: str
     result: NotRequired[object]
     error: NotRequired[object]
@@ -114,9 +118,10 @@ class _TaskEvent(TypedDict):
 
 
 class _Pause(TypedDict):
-    """The part of a LangGraph interrupt the runner reads: its payload."""
+    """The part of a LangGraph interrupt the runner reads: its payload and its ID."""
 
     value: JsonObject
+    id: str
 
 
 _EVENT = TypeAdapter(_TaskEvent)
@@ -175,11 +180,14 @@ class SegmentRunner:
             logger.exception("segment_failed")
             return self._failed(exc, tracker)
         graph, config = prepared.graph, prepared.config
-        sink = _OwnedProgress(self._uow_factory, run)
-        with segment_bound(self._binding(run, sink)):
-            ended = self._stream(prepared, tracker, sink)
-        if ended is not _Ended.ENDED:
-            return ended
+        # A pause the platform never recorded is reported again, straight from the checkpoint:
+        # streaming would run the paused node up to its pause a second time.
+        if prepared.start.kind != "paused":
+            sink = _OwnedProgress(self._uow_factory, run)
+            with segment_bound(self._binding(run, sink)):
+                ended = self._stream(prepared, tracker, sink)
+            if ended is not _Ended.ENDED:
+                return ended
         try:
             return _report(graph.get_state(config))
         except Exception as exc:
@@ -206,7 +214,7 @@ class SegmentRunner:
         config: RunnableConfig = {"configurable": {"thread_id": str(run.id)}}
         start = decide_input(
             self._saver.get_tuple(config) is not None,
-            bool(graph.get_state(config).interrupts),
+            tuple(pause.id for pause in graph.get_state(config).interrupts),
             run.resume,
             run.input,
         )
@@ -288,7 +296,8 @@ class _Tracker:
         self._pool = pool
         self._clock = clock
         self._nodes = nodes
-        self._running: dict[str, datetime] = {}
+        # Keyed by task ID, each with its node's name and when it started.
+        self._running: dict[str, tuple[str, datetime]] = {}
         self._attempts = dict(run.node_attempts)
 
     def on_event(self, event: _TaskEvent, snapshot: WorkflowSnapshot) -> _Write | None:
@@ -302,40 +311,50 @@ class _Tracker:
         if name not in snapshot.nodes:
             return None
         if "result" not in event:
-            write = self._started(name)
+            write = self._started(event["id"], name)
             self._nodes.node_started(self.run, name)
             return write
         failed = event.get("error") is not None
         self._nodes.node_finished(self.run, name, failed=failed)
         if failed:
             return None
-        return self._finished(name, paused=bool(event.get("interrupts")))
+        return self._finished(event["id"], name, paused=bool(event.get("interrupts")))
 
     def failed_node(self) -> str | None:
-        """The node a failure is charged to: the one running, or None when several are."""
-        return next(iter(self._running)) if len(self._running) == 1 else None
+        """The node a failure is charged to: the one running, or None when several are.
 
-    def _started(self, name: str) -> _Write:
-        """Record `name` as running from now, with no progress yet."""
+        A node fanned out with `Send` is one node, however many of its tasks are running.
+        """
+        names = self._names()
+        return names[0] if len(names) == 1 else None
+
+    def _names(self) -> tuple[str, ...]:
+        """The nodes running now, each named once."""
+        return tuple(sorted({name for name, _ in self._running.values()}))
+
+    def _started(self, task_id: str, name: str) -> _Write:
+        """Record task `task_id` of `name` as running from now, with no progress yet."""
         now = self._clock.now()
-        self._running[name] = now
+        self._running[task_id] = (name, now)
         bind_context(node=name, attempt=self._attempts.get(name, 0) + 1)
         update: RunUpdate = {
-            "current_nodes": tuple(sorted(self._running)),
+            "current_nodes": self._names(),
             "step_started_at": now,
             "progress": None,
         }
         return update, None
 
-    def _finished(self, name: str, *, paused: bool) -> _Write:
-        """Record that `name` finished; when it succeeded, clear its attempts.
+    def _finished(self, task_id: str, name: str, *, paused: bool) -> _Write:
+        """Record that one task of `name` finished; clear its attempts if the node got through.
 
         A node that paused has not got past what failed before: it runs again on resume, and
-        its count must still be there then.
+        its count must still be there then. Nor has a fanned-out node while another of its
+        tasks is still running or has failed: a failing task would otherwise retry from its
+        first attempt for ever.
         """
-        started_at = self._running.pop(name, None)
+        _, started_at = self._running.pop(task_id)
         attempt = self._attempts.get(name, 0) + 1
-        if not paused:
+        if not paused and name not in self._names():
             self._attempts.pop(name, None)
         unbind_context("node", "attempt")
         step = RunStep(
@@ -351,7 +370,7 @@ class _Tracker:
             finished_at=self._clock.now(),
         )
         update: RunUpdate = {
-            "current_nodes": tuple(sorted(self._running)),
+            "current_nodes": self._names(),
             "node_attempts": dict(self._attempts),
         }
         return update, step
@@ -405,9 +424,11 @@ def _report(state: StateSnapshot) -> SegmentReport:
         raise ParallelApprovals(tuple(sorted(task.name for task in paused)))
     if paused:
         (task,) = paused
-        return Paused(task.name, _PAUSE.validate_python(asdict(task.interrupts[0]))["value"])
+        pause = _PAUSE.validate_python(asdict(task.interrupts[0]))
+        return Paused(task.name, pause["value"], pause["id"])
     if state.next:
-        return Stopped(tuple(sorted(state.next)))
+        # LangGraph lists a node once for each `Send` to it; the step is that node all the same.
+        return Stopped(tuple(sorted(set(state.next))))
     return Finished(_result(state.values))
 
 

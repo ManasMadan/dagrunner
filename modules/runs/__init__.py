@@ -13,6 +13,7 @@ from modules.runs.dto.node_failed_dto import NodeFailed
 from modules.runs.dto.paused_dto import Paused
 from modules.runs.dto.progress_dto import Progress
 from modules.runs.dto.released_dto import Released
+from modules.runs.dto.resume_dto import Resume
 from modules.runs.dto.run_dto import Run
 from modules.runs.dto.run_filter_dto import RunFilter
 from modules.runs.dto.run_step_dto import RunStep
@@ -105,6 +106,7 @@ __all__ = [
     "Released",
     "ReplayRun",
     "ResultTooLarge",
+    "Resume",
     "RetryDueRuns",
     "Run",
     "RunAction",

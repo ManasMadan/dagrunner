@@ -16,6 +16,7 @@ from modules.runs import (
     DuplicateScheduleTick,
     NewRun,
     Progress,
+    Resume,
     Run,
     RunFilter,
     RunState,
@@ -94,8 +95,9 @@ def test_a_run_round_trips_with_its_json_columns_parsed(uow_factory: RunsUnitOfW
         "progress": Progress("send", 3, 10, "chunk 3", T0),
         "node_attempts": {"send": 2},
         "retry_at": T0 + timedelta(seconds=4),
-        "approval_request": ApprovalRequest("gate", {"amount": 12.5, "tags": ["x"]}, T0),
-        "resume": {"decision": "approve"},
+        "approval_request": ApprovalRequest("gate", {"amount": 12.5, "tags": ["x"]}, T0, "i-1"),
+        "resume": Resume("i-1", {"decision": "approve"}),
+        "segment_attempts": 1,
         "result": {"ok": True, "nested": {"n": None}},
         "error": error,
         "dispatched_at": T0,
@@ -114,6 +116,7 @@ def test_a_run_round_trips_with_its_json_columns_parsed(uow_factory: RunsUnitOfW
     assert isinstance(stored.progress, Progress)
     assert stored.progress.at == T0
     assert isinstance(stored.approval_request, ApprovalRequest)
+    assert isinstance(stored.resume, Resume)
     assert (stored.segment_nodes, stored.current_nodes) == (("send",), ("send", "log"))
 
 

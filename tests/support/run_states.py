@@ -80,7 +80,7 @@ class RunStates:
 
     def paused(self, payload: JsonObject | None = None) -> Run:
         """A `gated` run waiting for approval at its `gate` node since now."""
-        request = ApprovalRequest("gate", payload or {"draft": "hello"}, self._clock.now())
+        request = ApprovalRequest("gate", payload or {"draft": "hello"}, self._clock.now(), "i-1")
         running = self.running("gated")
         return self.fire(running, RunEvent.PAUSE_FOR_APPROVAL, {"approval_request": request})
 

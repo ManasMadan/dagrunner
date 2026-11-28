@@ -14,10 +14,15 @@ from modules.runs.services.transitioner import Transitioner
 
 logger = setup_logger(__name__)
 
-# A replay starts the run's attempts afresh (spec section 6, point 8). The nodes the next
-# segment starts at stay as they were, so admission leaves them alone and the graph resumes at
-# the failed node from its checkpoint (point 13).
-REPLAY_CLEARS: RunUpdate = {"error": None, "finished_at": None, "node_attempts": {}}
+# A replay starts the run's attempts afresh (spec section 6, point 8), the segment's too. The
+# nodes the next segment starts at stay as they were, so admission leaves them alone and the
+# graph resumes at the failed node from its checkpoint (point 13).
+REPLAY_CLEARS: RunUpdate = {
+    "error": None,
+    "finished_at": None,
+    "node_attempts": {},
+    "segment_attempts": 0,
+}
 
 
 class ReplayRun:

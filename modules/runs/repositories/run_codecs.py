@@ -15,6 +15,7 @@ from core.errors import BaseError
 from core.types import JsonValue
 from modules.runs.dto.approval_request_dto import ApprovalRequest
 from modules.runs.dto.progress_dto import Progress
+from modules.runs.dto.resume_dto import Resume
 
 
 class _StoredError(TypedDict):
@@ -29,6 +30,7 @@ class _StoredError(TypedDict):
 
 PROGRESS = TypeAdapter[Progress | None](Progress | None)
 APPROVAL_REQUEST = TypeAdapter[ApprovalRequest | None](ApprovalRequest | None)
+RESUME = TypeAdapter[Resume | None](Resume | None)
 NODE_ATTEMPTS = TypeAdapter[Mapping[str, int]](Mapping[str, int])
 _ERROR = TypeAdapter[_StoredError | None](_StoredError | None)
 

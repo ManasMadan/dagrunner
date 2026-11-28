@@ -25,13 +25,14 @@ from modules.runs import (
     NodeFailed,
     Paused,
     Progress,
-    Run,
+    Resume,
     SegmentReport,
     StepOutcome,
     Stopped,
 )
 from modules.workers.services.segment_runner import SegmentRunner
 from modules.workers.tests.segments import (
+    RecordingNodes,
     UowFactory,
     claimed,
     current,
@@ -62,26 +63,6 @@ def fresh_log_context() -> Iterator[None]:
     clear_context()
 
 
-class RecordingNodes:
-    """Notes what the runner tells its node listener, in order."""
-
-    def __init__(self) -> None:
-        """Start with nothing heard."""
-        self.heard: list[str] = []
-
-    def node_started(self, run: Run, node: str) -> None:
-        """Note the start."""
-        self.heard.append(f"start {node}")
-
-    def node_finished(self, run: Run, node: str, *, failed: bool) -> None:
-        """Note the finish, and whether it failed."""
-        self.heard.append(f"{'fail' if failed else 'finish'} {node}")
-
-    def close(self) -> None:
-        """Note the end of the segment."""
-        self.heard.append("close")
-
-
 @pytest.fixture
 def nodes() -> RecordingNodes:
     """The runner's node listener."""
@@ -98,6 +79,12 @@ def runner(
         yield SegmentRunner(
             uow_factory, saver, DefaultErrorClassifier(), clock, frozenset(), sys.exit, nodes
         )
+
+
+def pause(report: SegmentReport | None) -> Paused:
+    """Narrow a report to the pause it must be."""
+    assert isinstance(report, Paused)
+    return report
 
 
 def failure(report: SegmentReport | None) -> NodeFailed:
@@ -173,8 +160,10 @@ def test_a_pause_reports_its_payload_and_a_resume_passes_the_decision(
 ) -> None:
     """The gate pauses with its payload; the next segment hands it the stored decision."""
     run = claimed(uow_factory, register(uow_factory, "gated"), START)
-    assert runner.run(run.id, 1, "1c0.5m") == Paused("gate", APPROVAL_PAYLOAD)
-    next_segment(uow_factory, run.id, "1c0.5m", ["gate"], resume=DECISION)
+    paused = pause(runner.run(run.id, 1, "1c0.5m"))
+    assert (paused.node, paused.payload) == ("gate", APPROVAL_PAYLOAD)
+    resume = Resume(paused.interrupt_id, DECISION)
+    next_segment(uow_factory, run.id, "1c0.5m", ["gate"], resume=resume)
     assert runner.run(run.id, 2, "1c0.5m") == Finished(
         {"ran": ["a", "gate", "c"], "decision": DECISION}
     )
@@ -372,7 +361,7 @@ def test_a_node_that_pauses_keeps_its_attempt_count(
     """A gate that pauses has not got past what failed before; it runs again on resume."""
     run = claimed(uow_factory, register(uow_factory, "gated"), START)
     next_segment(uow_factory, run.id, "1c0.5m", ["a"], node_attempts={"gate": 1})
-    assert runner.run(run.id, 2, "1c0.5m") == Paused("gate", APPROVAL_PAYLOAD)
+    assert pause(runner.run(run.id, 2, "1c0.5m")).node == "gate"
     assert [(s.node, s.attempt) for s in steps(uow_factory, run.id)] == [("a", 1), ("gate", 2)]
     assert current(uow_factory, run.id).node_attempts == {"gate": 1}
 
@@ -474,3 +463,39 @@ def refuse(db_url: str, when: LiteralString) -> None:
         )
         trigger = sql.SQL("CREATE TRIGGER refuse {} EXECUTE FUNCTION refuse()")
         connection.execute(trigger.format(sql.SQL(when)))
+
+
+def test_each_instance_of_a_fanned_out_node_is_recorded_from_its_own_start(
+    runner: SegmentRunner, uow_factory: UowFactory
+) -> None:
+    """`Send` runs piece three times in one step; each run gets a step with its start time."""
+    knobs: JsonObject = {"ran": [], "items": ["x", "y", "z"]}
+    run = claimed(uow_factory, register(uow_factory, "fanned"), knobs)
+    assert isinstance(runner.run(run.id, 1, "1c0.5m"), Finished)
+    pieces = [s for s in steps(uow_factory, run.id) if s.node == "piece"]
+    assert [(s.attempt, s.started_at is not None) for s in pieces] == [(1, True)] * 3
+
+
+def test_a_fanned_out_instance_that_fails_is_charged_to_its_node_and_keeps_its_count(
+    runner: SegmentRunner, uow_factory: UowFactory
+) -> None:
+    """A sibling that succeeded first neither hides the failed run of piece nor clears its count.
+
+    Clearing it would let the failing instance retry forever, starting from attempt one.
+    """
+    knobs: JsonObject = {"ran": [], "items": ["x", "bad"]}
+    run = claimed(uow_factory, register(uow_factory, "fanned"), knobs)
+    next_segment(uow_factory, run.id, "1c0.5m", ["a"], node_attempts={"piece": 1})
+    failed = failure(runner.run(run.id, 2, "1c0.5m"))
+    assert (failed.node, failed.error.type) == ("piece", "RuntimeError")
+    after = current(uow_factory, run.id)
+    assert (after.current_nodes, after.node_attempts) == (("piece",), {"piece": 1})
+
+
+def test_a_stop_before_a_fan_out_names_the_node_once(
+    runner: SegmentRunner, uow_factory: UowFactory
+) -> None:
+    """LangGraph lists piece once per `Send`; the next step is one node all the same."""
+    knobs: JsonObject = {"ran": [], "items": ["x", "y"]}
+    run = claimed(uow_factory, register(uow_factory, "fanned_pools"), knobs)
+    assert runner.run(run.id, 1, "1c0.5m") == Stopped(("piece",))
