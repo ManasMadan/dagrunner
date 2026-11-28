@@ -79,9 +79,7 @@ def test_setup_migrates_registers_and_declares(
         ("ticket_triage", 1),
         ("video_transcode", 1),
     }
-    assert [(s.workflow_name, s.name) for s in schedules] == [
-        ("video_transcode", "demo-every-minute")
-    ]
+    assert [(s.workflow_name, s.name) for s in schedules] == [("video_transcode", "nightly")]
     for queue in ("runs.1c0.5m", "runs.2c2m", "runs.dead"):
         assert has_queue(rabbit_management, environment["RABBITMQ_URL"], queue)
 

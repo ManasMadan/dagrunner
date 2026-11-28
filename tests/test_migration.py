@@ -2,6 +2,7 @@
 
 import ast
 from pathlib import Path
+from uuid import UUID
 
 import psycopg
 import pytest
@@ -17,17 +18,15 @@ from core.database.base_model import Base, is_ours
 from core.database.engine import create_engine_for
 from core.database.errors import DatabaseError
 from core.types import new_run_id
-from modules.runs import Resume, Run, RunEvent, RunFilter
+from modules.runs import Resume, RunFilter
 from modules.runs.repositories.run_repository import PostgresRunRepository
-from modules.runs.runs_module import build_transitioner
-from tests.support.builders import new_run
 from tests.support.database import ALEMBIC_INI, alembic_config, schema_details, tables
 from tests.support.fakes import FakeClock
 from tests.support.registration import register_samples
-from tests.support.run_states import RunStates
 
 ROOT = Path(__file__).resolve().parents[1]
 STRING_KEYED = TypeAdapter(dict[str, object])
+NODES_BY_RUN = TypeAdapter(list[tuple[UUID, list[str]]])
 OUR_TABLES = {
     "workflow_versions",
     "runs",
@@ -107,30 +106,32 @@ def test_a_run_queued_before_creation_set_its_nodes_gets_its_entry_nodes(
     db_url: str, clock: FakeClock
 ) -> None:
     """A queued run with no segment nodes is given its version's entry nodes on upgrade; a run
-    that already has nodes, or is past `queued`, is left alone."""
+    that already has nodes, or is past `queued`, is left alone.
+
+    The runs go in as plain SQL, since the models describe the newest schema, not 0001's.
+    """
     command.downgrade(alembic_config(db_url), "0001")
     engine = create_engine_for(db_url)
-    uow_factory = make_uow_factory(engine)
-    register_samples(uow_factory, clock)
-    runs = RunStates(uow_factory, build_transitioner(clock), clock)
-
-    def without_nodes() -> Run:
-        with uow_factory() as uow:
-            made = uow.runs.insert(
-                new_run(workflow_name="two_pools", segment_nodes=()), new_run_id(), clock.now()
-            )
-            uow.commit()
-        return made
-
-    empty, has_nodes = without_nodes(), runs.queued("two_pools")
-    cancelled = runs.fire(without_nodes(), RunEvent.CANCEL)
-    command.upgrade(alembic_config(db_url), "head")
-    assert [runs.read(run).segment_nodes for run in (empty, has_nodes, cancelled)] == [
-        ("split",),
-        ("a",),
-        (),
-    ]
+    register_samples(make_uow_factory(engine), clock)
     engine.dispose()
+    empty, has_nodes, cancelled = new_run_id(), new_run_id(), new_run_id()
+    with psycopg.connect(db_url, autocommit=True) as connection:
+        for run_id, state, nodes in (
+            (empty, "queued", "{}"),
+            (has_nodes, "queued", "{a}"),
+            (cancelled, "cancelled", "{}"),
+        ):
+            connection.execute(
+                "INSERT INTO runs (id, workflow_name, workflow_version, tenant_id, state, input,"
+                " trigger, segment_nodes, segment, current_nodes, node_attempts, created_at)"
+                " VALUES (%s, 'two_pools', 1, 'a', %s, '{}', 'api', %s, 0, '{}', '{}', now())",
+                (run_id, state, nodes),
+            )
+    command.upgrade(alembic_config(db_url), "head")
+    with psycopg.connect(db_url) as connection:
+        rows: object = connection.execute("SELECT id, segment_nodes FROM runs").fetchall()
+    found = dict(NODES_BY_RUN.validate_python(rows))
+    assert [found[run] for run in (empty, has_nodes, cancelled)] == [["split"], ["a"], []]
 
 
 def test_a_request_and_a_decision_stored_before_pause_ids_still_load(db_url: str) -> None:
