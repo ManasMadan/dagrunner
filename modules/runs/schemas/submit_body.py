@@ -16,9 +16,9 @@ class SubmitBody(BaseModel):
         json_schema_extra={
             "examples": [
                 {
-                    "workflow": "ticket_triage",
+                    "workflow": "example_workflow",
                     "tenant_id": "acme",
-                    "input": {"ticket": {"subject": "Refund", "description": "Charged twice"}},
+                    "input": {"item_id": "item-42", "priority": "normal"},
                 }
             ]
         },

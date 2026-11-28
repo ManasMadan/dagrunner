@@ -63,6 +63,12 @@ def test_openapi_json_is_current() -> None:
     assert (REPO / "openapi.json").read_text() == render()
 
 
+@pytest.mark.parametrize("word", ["ticket", "triage", "severity", "video", "transcode"])
+def test_the_document_knows_no_workflows_domain(word: str) -> None:
+    """The API is the platform's, so its examples and descriptions name no sample workflow."""
+    assert word not in render().lower()
+
+
 def test_every_operation_documents_an_example() -> None:
     """`/docs` shows an example answer for every operation, and every request body has one."""
     for name, operation in operations():

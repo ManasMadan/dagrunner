@@ -17,7 +17,7 @@ class RunAccepted(BaseModel):
                 {
                     "run_id": "019a6b2e-7c1d-7f3a-9b2e-4c5d6e7f8a9b",
                     "state": "queued",
-                    "workflow": "ticket_triage",
+                    "workflow": "example_workflow",
                     "version": 1,
                     "tenant_id": "acme",
                     "created_at": "2026-11-27T09:00:00Z",

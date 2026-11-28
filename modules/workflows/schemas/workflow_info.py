@@ -12,20 +12,20 @@ class WorkflowInfo(BaseModel):
         json_schema_extra={
             "examples": [
                 {
-                    "name": "video_transcode",
+                    "name": "example_workflow",
                     "latest": 1,
                     "versions": [
                         {
                             "version": 1,
-                            "description": "Split, transcode on the large pool, publish.",
-                            "entry_nodes": ["split"],
-                            "nodes": {"split": "1c0.5m", "transcode": "2c2m", "publish": "1c0.5m"},
+                            "description": "Fetch, process on the large pool, store.",
+                            "entry_nodes": ["fetch"],
+                            "nodes": {"fetch": "1c0.5m", "process": "2c2m", "store": "1c0.5m"},
                             "schedules": [
                                 {
                                     "name": "demo",
                                     "cron": "* * * * *",
                                     "tenant_id": "demo",
-                                    "input": {"video_id": "v1", "chunks": 4},
+                                    "input": {"item_id": "item-42", "priority": "normal"},
                                 }
                             ],
                         }

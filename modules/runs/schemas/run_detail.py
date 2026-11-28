@@ -25,13 +25,13 @@ class RunDetail(BaseModel):
             "examples": [
                 {
                     "run_id": "019a6b2e-7c1d-7f3a-9b2e-4c5d6e7f8a9b",
-                    "workflow": "ticket_triage",
+                    "workflow": "example_workflow",
                     "version": 1,
                     "tenant_id": "acme",
                     "trigger": "api",
                     "state": "awaiting_approval",
                     "available_actions": ["approve", "cancel", "reject"],
-                    "input": {"ticket": {"subject": "Outage", "description": "Site down"}},
+                    "input": {"item_id": "item-42", "priority": "normal"},
                     "result": None,
                     "error": None,
                     "pool": "1c0.5m",
@@ -43,13 +43,13 @@ class RunDetail(BaseModel):
                     "node_attempts": {},
                     "retry_at": None,
                     "approval_request": {
-                        "node": "approval",
-                        "payload": {"draft": "We are on it."},
+                        "node": "review",
+                        "payload": {"summary": "Ready to publish."},
                         "requested_at": "2026-11-27T09:00:04Z",
                     },
                     "steps": [
                         {
-                            "node": "classify",
+                            "node": "prepare",
                             "attempt": 1,
                             "outcome": "succeeded",
                             "error": None,

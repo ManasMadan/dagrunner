@@ -222,7 +222,7 @@
                 "run_id": "019a6b2e-7c1d-7f3a-9b2e-4c5d6e7f8a9b",
                 "tenant_id": "acme",
                 "version": 1,
-                "workflow": "ticket_triage"
+                "workflow": "example_workflow"
               }
             ]
           }
@@ -458,7 +458,7 @@
             "state": "queued",
             "tenant_id": "acme",
             "version": 1,
-            "workflow": "ticket_triage"
+            "workflow": "example_workflow"
           }
         ],
         "properties": {
@@ -515,9 +515,9 @@
         "examples": [
           {
             "approval_request": {
-              "node": "approval",
+              "node": "review",
               "payload": {
-                "draft": "We are on it."
+                "summary": "Ready to publish."
               },
               "requested_at": "2026-11-27T09:00:04Z"
             },
@@ -539,10 +539,8 @@
               }
             ],
             "input": {
-              "ticket": {
-                "description": "Site down",
-                "subject": "Outage"
-              }
+              "item_id": "item-42",
+              "priority": "normal"
             },
             "node_attempts": {},
             "pool": "1c0.5m",
@@ -554,7 +552,7 @@
               {
                 "attempt": 1,
                 "finished_at": "2026-11-27T09:00:02Z",
-                "node": "classify",
+                "node": "prepare",
                 "outcome": "succeeded",
                 "pool": "1c0.5m",
                 "started_at": "2026-11-27T09:00:01Z",
@@ -564,7 +562,7 @@
             "tenant_id": "acme",
             "trigger": "api",
             "version": 1,
-            "workflow": "ticket_triage"
+            "workflow": "example_workflow"
           }
         ],
         "properties": {
@@ -821,7 +819,7 @@
                 "state": "cancelled",
                 "tenant_id": "acme",
                 "version": 1,
-                "workflow": "ticket_triage"
+                "workflow": "example_workflow"
               }
             ],
             "next_cursor": "019a6b2e-7c1d-7f3a-9b2e-4c5d6e7f8a9b"
@@ -883,7 +881,7 @@
             "state": "cancelled",
             "tenant_id": "acme",
             "version": 1,
-            "workflow": "ticket_triage"
+            "workflow": "example_workflow"
           }
         ],
         "properties": {
@@ -1051,13 +1049,11 @@
         "examples": [
           {
             "input": {
-              "ticket": {
-                "description": "Charged twice",
-                "subject": "Refund"
-              }
+              "item_id": "item-42",
+              "priority": "normal"
             },
             "tenant_id": "acme",
-            "workflow": "ticket_triage"
+            "workflow": "example_workflow"
           }
         ],
         "properties": {
@@ -1119,24 +1115,24 @@
         "examples": [
           {
             "latest": 1,
-            "name": "video_transcode",
+            "name": "example_workflow",
             "versions": [
               {
-                "description": "Split, transcode on the large pool, publish.",
+                "description": "Fetch, process on the large pool, store.",
                 "entry_nodes": [
-                  "split"
+                  "fetch"
                 ],
                 "nodes": {
-                  "publish": "1c0.5m",
-                  "split": "1c0.5m",
-                  "transcode": "2c2m"
+                  "fetch": "1c0.5m",
+                  "process": "2c2m",
+                  "store": "1c0.5m"
                 },
                 "schedules": [
                   {
                     "cron": "* * * * *",
                     "input": {
-                      "chunks": 4,
-                      "video_id": "v1"
+                      "item_id": "item-42",
+                      "priority": "normal"
                     },
                     "name": "demo",
                     "tenant_id": "demo"
