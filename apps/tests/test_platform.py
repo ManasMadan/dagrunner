@@ -1,6 +1,7 @@
 """The platform every process shares, built from settings on a real Postgres and RabbitMQ."""
 
 import pytest
+from sqlalchemy import text
 
 from apps.platform import Platform
 from core.errors import BaseError
@@ -21,6 +22,16 @@ def test_the_operations_are_wired_to_each_other(platform: Platform) -> None:
     done = platform.complete.execute(run.id, claimed.segment, Finished({"ran": ["a"]}))
     assert done is not None
     assert (done.state, done.result) == (RunState.SUCCEEDED, {"ran": ["a"]})
+
+
+def test_the_engine_carries_the_settings_timeouts(platform: Platform) -> None:
+    """Every process's statements are bounded by the statement and lock timeouts it is set to."""
+    with platform.engine.connect() as connection:
+        limits = [
+            connection.execute(text(f"SHOW {name}")).scalar_one()
+            for name in ("statement_timeout", "lock_timeout")
+        ]
+    assert limits == ["30s", "10s"]
 
 
 def submit(platform: Platform, workflow: str) -> Run:

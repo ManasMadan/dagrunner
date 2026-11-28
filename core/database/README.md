@@ -10,7 +10,15 @@ unit of work never loads SQLAlchemy. Everything else is imported by its file pat
 
 - `engine.py`: `create_engine_for(url)` builds an engine on psycopg 3 from a URL with or
   without a driver name. Every connection runs with `timezone=UTC`, so timestamps come back in
-  UTC whatever the server or database is set to.
+  UTC whatever the server or database is set to. The pool pings a connection before handing it
+  out, so one that died with a Postgres restart is replaced rather than failing a request.
+  `statement_timeout_s` and `lock_timeout_s` bound each statement; the platform and the segment
+  process pass `DB_STATEMENT_TIMEOUT_S` and `DB_LOCK_TIMEOUT_S`, while migrations and tests pass
+  neither, so a long migration is never cut short. LangGraph's checkpointer opens its own psycopg
+  connection and is not limited either. A statement that times out raises like any other
+  database error: a scheduler job logs it and tries again on its next tick, a worker logs a failed
+  heartbeat and tries again (and rejects the message if the claim or the recorded outcome
+  fails), and the API answers 500.
 - `base_model.py`: `Base`, whose naming convention fixes every constraint and index name, so
   the migration, the models and the code that reads a constraint name from an error agree;
   `one_of` for a check constraint over an enum's values; `is_ours`, which keeps Alembic away

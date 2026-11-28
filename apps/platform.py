@@ -87,7 +87,11 @@ def build_platform(settings: Settings, clock: Clock | None = None) -> Platform:
     provider, which `setup_telemetry` sets when the process has an endpoint.
     """
     now = SystemClock() if clock is None else clock
-    engine = create_engine_for(settings.database_url.get_secret_value())
+    engine = create_engine_for(
+        settings.database_url.get_secret_value(),
+        statement_timeout_s=settings.db_statement_timeout_s,
+        lock_timeout_s=settings.db_lock_timeout_s,
+    )
     uow_factory = make_uow_factory(engine)
     client = RabbitClient(settings.rabbitmq_url.get_secret_value())
     producer = RabbitProducer(client)

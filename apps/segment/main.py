@@ -75,7 +75,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     bind_context(run_id=str(args.run_id), segment=args.segment)
     for error in discover_workflows(settings.managers_package):
         logger.warning("manager_not_loaded", module=error.module, error=error.message)
-    engine = create_engine_for(settings.database_url.get_secret_value())
+    engine = create_engine_for(
+        settings.database_url.get_secret_value(),
+        statement_timeout_s=settings.db_statement_timeout_s,
+        lock_timeout_s=settings.db_lock_timeout_s,
+    )
     clock = SystemClock()
     # The worker hands over its `segment` span's context; every span and line here joins it.
     try:
