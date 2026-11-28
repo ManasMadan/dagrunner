@@ -1,4 +1,4 @@
-"""The `helpdesk` workflow's review payload, as the paused run shows it."""
+"""The `helpdesk` workflow's reply pause payload, as the paused run shows it."""
 
 from typing import Literal
 
@@ -6,19 +6,19 @@ from pydantic import BaseModel
 
 from core.types import JsonObject
 from helpdesk.dto.proposal_dto import Proposal
-from helpdesk.schemas.proposed_action_answer import ProposedActionAnswer
 
 
 class ProposalAnswer(BaseModel):
     """What the review asked with: the turn, who the ticket waits on and what the assistant
-    suggests."""
+    suggests sending. The actions done and declined it also carries are on the thread already,
+    as notes, so they are not read here."""
 
+    kind: Literal["reply"]
     turn: int
     waiting_on: Literal["admin", "customer"]
     customer_messages: int
     classification: JsonObject
     draft: str | None
-    action: ProposedActionAnswer | None
     suggest_close: bool
     close_reason: str | None
 
@@ -30,7 +30,6 @@ class ProposalAnswer(BaseModel):
             customer_messages=self.customer_messages,
             classification=self.classification,
             draft=self.draft,
-            action=None if self.action is None else self.action.dto(),
             suggest_close=self.suggest_close,
             close_reason=self.close_reason,
         )

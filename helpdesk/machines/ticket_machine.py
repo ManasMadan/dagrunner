@@ -7,16 +7,28 @@ from helpdesk.enums.ticket_status import TicketStatus
 # The statuses of a ticket whose run is still going: the ones a customer can reply to and a
 # page syncs from the run.
 LIVE = frozenset(
-    {TicketStatus.RECEIVED, TicketStatus.AWAITING_REVIEW, TicketStatus.ANSWERED, TicketStatus.OPEN}
+    {
+        TicketStatus.RECEIVED,
+        TicketStatus.AWAITING_APPROVAL,
+        TicketStatus.AWAITING_REVIEW,
+        TicketStatus.ANSWERED,
+        TicketStatus.OPEN,
+    }
 )
 
 TICKET_MACHINE = StateMachine[TicketStatus, TicketEvent](
     "ticket",
     TicketStatus.RECEIVED,
     [
+        # A tool call waits on the admin; a re-plan can reach one from any live status.
+        Transition(
+            TicketEvent.AWAIT_APPROVAL,
+            LIVE - {TicketStatus.AWAITING_APPROVAL},
+            TicketStatus.AWAITING_APPROVAL,
+        ),
         Transition(
             TicketEvent.AWAIT_REVIEW,
-            frozenset({TicketStatus.RECEIVED, TicketStatus.ANSWERED, TicketStatus.OPEN}),
+            LIVE - {TicketStatus.AWAITING_REVIEW},
             TicketStatus.AWAITING_REVIEW,
         ),
         # Only the first turn can be the assistant's own answer, so only a new ticket takes it.

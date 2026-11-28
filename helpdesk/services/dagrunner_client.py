@@ -8,7 +8,7 @@ from pydantic import TypeAdapter
 from core.types import JsonObject
 from helpdesk.dto.run_snapshot_dto import RunSnapshot
 from helpdesk.errors.platform_unavailable_error import PlatformUnavailable
-from helpdesk.schemas.proposal_answer import ProposalAnswer
+from helpdesk.schemas.pause_answer import PauseAnswer
 from helpdesk.schemas.run_accepted_answer import RunAcceptedAnswer
 from helpdesk.schemas.run_state_answer import RunStateAnswer
 
@@ -38,16 +38,16 @@ class DagrunnerClient:
         return RunAcceptedAnswer.model_validate_json(response.content).run_id
 
     def run(self, run_id: str) -> RunSnapshot:
-        """Read the run: its state, its review payload while it waits, read as the workflow's
-        proposal, and all of its detail."""
+        """Read the run: its state, its pause's payload while it waits, read as a tool request
+        or a reply proposal by its `kind`, and all of its detail."""
         response = self._send("GET", f"/runs/{run_id}")
         answer = RunStateAnswer.model_validate_json(response.content)
         detail = _DETAIL.validate_json(response.content)
         if answer.approval_request is None:
             return RunSnapshot(answer.state, None, detail)
         payload = answer.approval_request.payload
-        proposal = ProposalAnswer.model_validate(payload).dto()
-        return RunSnapshot(answer.state, payload, detail, proposal)
+        pause = PauseAnswer.model_validate(payload).dto()
+        return RunSnapshot(answer.state, payload, detail, pause)
 
     def decide(
         self,

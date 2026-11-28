@@ -24,32 +24,37 @@
         <dl class="kv"><dt>Ticket</dt><dd>{{ ticket.id }}, from {{ ticket.customer }}, {{ ticket.created_at.strftime("%Y-%m-%d %H:%M") }}</dd>
           <dt>Category</dt><dd>{{ classification.category if classification else "…" }}</dd>
           <dt>Severity</dt><dd>{% if classification %}<span class="{{ 'high' if classification.severity == 'high' }}">{{ classification.severity }}</span>{% else %}…{% endif %}</dd></dl></div>
-      {% if proposal %}
-      {% set label = proposal.action.label if proposal.action %}
+      {% if error %}
+      <div class="card banner" role="alert"><b>Not done: {{ error }}.</b> <a href="/admin/tickets/{{ ticket.id }}"><u>Reload the ticket</u></a>
+        {% if typed.reply and not proposal %}<label for="kept">What you typed, not sent</label><textarea id="kept" readonly>{{ typed.reply }}</textarea>{% endif %}</div>
+      {% endif %}
+      {% if tool %}
+      {% set label = tool.action.label %}
+      <form class="card" style="border-color:var(--warn)" method="post" action="/admin/tickets/{{ ticket.id }}/decision">
+        <h3>The assistant wants to issue a {{ label }}</h3>
+        <div class="note">The run is paused inside the tool call. Nothing reaches the outside service until you choose; the reply comes after, as its own step.</div>
+        <dl class="kv">{% for k, v in tool.action.args.items() %}<dt>{{ k }}</dt><dd>{{ v if v is not none else "–" }}</dd>{% endfor %}</dl>
+        <input type="hidden" name="turn" value="{{ tool.turn }}">
+        <input type="hidden" name="tool" value="{{ tool.action.tool }}">
+        <label for="admin">Your name</label><input id="admin" name="admin" value="{{ typed.admin if 'admin' in typed else 'sam' }}" required maxlength="60" style="width:160px">
+        <div class="actions">
+          <button class="primary" name="do" value="approve_tool">Approve {{ label }}</button>
+          <button class="danger" name="do" value="reject_tool">Reject {{ label }}</button>
+        </div>
+      </form>
+      {% elif proposal %}
       <form class="card" style="border-color:var(--warn)" method="post" action="/admin/tickets/{{ ticket.id }}/decision">
         <h3>{{ "Reply to the customer" if proposal.waiting_on == "admin" else "Waiting on the customer" }}</h3>
-        <div class="note">The run is paused in <code>awaiting_approval</code>. Nothing reaches the customer and no action runs until you choose.</div>
+        <div class="note">The run is paused in <code>awaiting_approval</code>. Nothing reaches the customer until you choose.</div>
         {% if proposal.waiting_on == "customer" %}<div class="note">The last message is ours, so the assistant has nothing new to answer. You can still write, or close the ticket.</div>{% endif %}
         {% if proposal.suggest_close %}<div class="note"><b>The assistant suggests closing: {{ proposal.close_reason or "" }}</b></div>{% endif %}
-        {% if proposal.action %}
-        <div class="card" style="margin-top:10px"><b>Proposed action: {{ label }}</b>
-          <dl class="kv">{% for k, v in proposal.action.args.items() %}<dt>{{ k }}</dt><dd>{{ v if v is not none else "–" }}</dd>{% endfor %}</dl>
-          <div class="note">The draft below was written for approving the {{ label }}. Edit it if you reject.</div></div>
-        {% endif %}
         <input type="hidden" name="turn" value="{{ proposal.turn }}">
         <label for="reply">Reply to send (leave empty to send nothing)</label>
-        <textarea id="reply" name="reply" maxlength="2000" style="min-height:110px">{{ proposal.draft or "" }}</textarea>
-        <label for="admin">Your name</label><input id="admin" name="admin" value="sam" required maxlength="60" style="width:160px">
-        {% set closing = "primary" if proposal.suggest_close else "" %}
+        <textarea id="reply" name="reply" maxlength="2000" style="min-height:110px">{{ typed.reply if 'reply' in typed else proposal.draft or "" }}</textarea>
+        <label for="admin">Your name</label><input id="admin" name="admin" value="{{ typed.admin if 'admin' in typed else 'sam' }}" required maxlength="60" style="width:160px">
         <div class="actions">
-          {% if proposal.action %}
-          <button class="{{ closing }}" name="do" value="approve_close">Approve {{ label }} and close</button>
-          <button class="{{ '' if proposal.suggest_close else 'primary' }}" name="do" value="approve">Approve {{ label }}, keep open</button>
-          <button class="danger" name="do" value="reject_close">Reject {{ label }} and close</button>
-          <button class="danger" name="do" value="reject">Reject {{ label }}, keep open</button>
-          {% endif %}
-          <button class="{{ 'primary' if not proposal.action and not proposal.suggest_close }}" name="do" value="send">Send message</button>
-          <button class="{{ closing }}" name="do" value="send_close">Send and close</button>
+          <button class="{{ '' if proposal.suggest_close else 'primary' }}" name="do" value="send">Send message</button>
+          <button class="{{ 'primary' if proposal.suggest_close }}" name="do" value="send_close">Send and close</button>
           <button name="do" value="close">Close without reply</button>
         </div>
       </form>

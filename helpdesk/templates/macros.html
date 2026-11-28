@@ -1,6 +1,6 @@
-{% set STATUS = {"received": "Received", "awaiting_review": "Needs reply", "answered": "Answered automatically", "open": "Waiting on customer", "closed": "Closed", "failed": "Something went wrong"} %}
+{% set STATUS = {"received": "Received", "awaiting_approval": "Needs approval", "awaiting_review": "Needs reply", "answered": "Answered automatically", "open": "Waiting on customer", "closed": "Closed", "failed": "Something went wrong"} %}
 {% macro pill(status, customer=False) -%}
-<span class="pill s-{{ status }}">{{ "Waiting for our team" if customer and status == "awaiting_review" else STATUS[status] }}</span>
+<span class="pill s-{{ status }}">{{ "Waiting for our team" if customer and status in ("awaiting_approval", "awaiting_review") else STATUS[status] }}</span>
 {%- endmacro %}
 {% macro thread(messages) -%}
 <div class="thread">

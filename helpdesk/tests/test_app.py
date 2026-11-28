@@ -8,15 +8,19 @@ from helpdesk.repositories.ticket_repository import TicketRepository
 from helpdesk.tests.conftest import (
     JSON_OBJECT,
     FakePlatform,
+    asking,
     deliver,
     proposal,
     sign_in,
     submit,
+    tool_request,
     waiting,
 )
 
 ACK = {"kind": "acknowledgement", "resolution": None, "decided_by": None}
-ACTION = {"tool": "issue_refund", "label": "refund", "reference": "d-1"}
+ACTION = {"tool": "issue_refund", "label": "refund", "outcome": "done", "reference": "d-1"}
+DECLINED = ACTION | {"outcome": "declined", "reference": None}
+NOTE = {"kind": "action", "body": None, "resolution": None}
 
 
 def test_home_asks_for_a_name(http: TestClient) -> None:
@@ -115,18 +119,33 @@ def test_a_waiting_run_puts_the_ticket_in_review(http: TestClient, platform: Fak
 
 
 def test_the_admin_queue_lists_tickets_by_tab(http: TestClient, platform: FakePlatform) -> None:
-    """The reply tab holds the waiting ticket; the counts cover every tab; the list reloads
-    only while a new ticket is being read."""
-    waiting(http, platform)
+    """A tool pause is under Needs approval, the first tab, and a reply pause under Needs reply;
+    the counts cover every tab; the list reloads only while a new ticket is being read."""
+    asking(http, platform)
     page = http.get("/admin").text
+    assert 'Needs approval<span class="n">1</span>' in page
+    assert 'Needs reply<span class="n">0</span>' in page
+    assert "/admin/tickets/T-1001?tab=approval" in page
+    assert 'http-equiv="refresh"' not in page
+    platform.payloads["run-T-1001"] = proposal()
+    page = http.get("/admin?tab=review").text
     assert 'Needs reply<span class="n">1</span>' in page
     assert 'All<span class="n">1</span>' in page
     assert "/admin/tickets/T-1001?tab=review" in page
-    assert 'http-equiv="refresh"' not in page
     assert "Nothing here." in http.get("/admin?tab=closed").text
-    assert "Needs reply" in http.get("/admin?tab=nope").text
+    assert "Needs approval" in http.get("/admin?tab=nope").text
     submit(http)
-    assert 'http-equiv="refresh"' in http.get("/admin?tab=progress").text
+    assert 'http-equiv="refresh"' in http.get("/admin?tab=all").text
+
+
+def test_the_customer_sees_a_tool_pause_as_waiting_for_the_team(
+    http: TestClient, platform: FakePlatform
+) -> None:
+    """The customer is not told about the approval, and can still reply."""
+    asking(http, platform)
+    page = http.get("/tickets/T-1001").text
+    assert "Waiting for our team" in page
+    assert 'action="/tickets/T-1001/reply"' in page
 
 
 def test_a_failed_run_fails_the_ticket(http: TestClient, platform: FakePlatform) -> None:
@@ -197,17 +216,27 @@ def test_a_reply_delivery_closes_the_ticket_as_the_admin(
     assert "/reply" not in page
 
 
-def test_a_delivery_with_an_action_and_no_text_notes_the_action(
-    http: TestClient, store: TicketRepository
+@pytest.mark.parametrize(
+    ("action", "note"),
+    [(ACTION, "Refund issued, reference d-1."), (DECLINED, "Refund declined by sam.")],
+)
+def test_an_action_delivery_notes_the_outcome_and_keeps_the_status(
+    http: TestClient,
+    platform: FakePlatform,
+    store: TicketRepository,
+    action: dict[str, object],
+    note: str,
 ) -> None:
-    """The action becomes a system note, a null body adds no message, and the ticket is open."""
-    sign_in(http)
-    submit(http)
-    code, _ = deliver(http, "r:act:1", body=None, resolution="open", action=ACTION)
+    """A tool's outcome becomes a note on the thread, shown to the admin and the customer, and
+    the ticket stays in Needs approval until the run's next pause."""
+    asking(http, platform)
+    http.get("/admin/tickets/T-1001")
+    code, _ = deliver(http, "r:tool:1:issue_refund", action=action, **NOTE)
     assert code == 200
     ticket = store.get("T-1001")
-    assert ticket.status == TicketStatus.OPEN
-    assert [m.body for m in ticket.messages[1:]] == ["Action taken: refund (reference d-1)."]
+    assert ticket.status == TicketStatus.AWAITING_APPROVAL
+    assert [m.body for m in ticket.messages[1:]] == [note]
+    assert f'<div class="msg system">{note}</div>' in http.get("/admin/tickets/T-1001").text
 
 
 @pytest.mark.parametrize(
@@ -219,7 +248,14 @@ def test_a_delivery_with_an_action_and_no_text_notes_the_action(
         (ACK | {"body": None}, 422),
         (ACK | {"action": ACTION}, 422),
         ({"body": ""}, 422),
-        ({"action": ACTION | {"reference": ""}}, 422),
+        ({"action": ACTION}, 422),
+        (NOTE, 422),
+        (NOTE | {"action": ACTION, "body": "Hi"}, 422),
+        (NOTE | {"action": ACTION, "resolution": "open"}, 422),
+        (NOTE | {"action": ACTION | {"reference": ""}}, 422),
+        (NOTE | {"action": ACTION | {"reference": None}}, 422),
+        (NOTE | {"action": DECLINED | {"reference": "d-1"}}, 422),
+        (NOTE | {"action": ACTION | {"outcome": "maybe"}}, 422),
         ({"extra": 1}, 422),
     ],
 )
@@ -266,19 +302,26 @@ def test_the_json_view_shows_the_synced_ticket(http: TestClient, platform: FakeP
             "at": "2026-11-28T12:00:00Z",
         }
     ]
-    assert answer["proposal"] == proposal()
+    assert answer["pause"] == proposal()
     assert http.get("/api/tickets/T-9").status_code == 404
 
 
-def test_the_json_view_has_no_proposal_while_the_run_works(
+def test_the_json_view_shows_a_tool_pause(http: TestClient, platform: FakePlatform) -> None:
+    """The pause is passed on as the run asked with it, so a script reads its kind."""
+    asking(http, platform)
+    answer = JSON_OBJECT.validate_json(http.get("/api/tickets/T-1001").content)
+    assert (answer["status"], answer["pause"]) == ("awaiting_approval", tool_request())
+
+
+def test_the_json_view_has_no_pause_while_the_run_works(
     http: TestClient, platform: FakePlatform
 ) -> None:
-    """A run that is not paused, or out of reach, gives no proposal."""
+    """A run that is not paused, or out of reach, gives no pause."""
     sign_in(http)
     submit(http)
-    assert JSON_OBJECT.validate_json(http.get("/api/tickets/T-1001").content)["proposal"] is None
+    assert JSON_OBJECT.validate_json(http.get("/api/tickets/T-1001").content)["pause"] is None
     platform.down = True
-    assert JSON_OBJECT.validate_json(http.get("/api/tickets/T-1001").content)["proposal"] is None
+    assert JSON_OBJECT.validate_json(http.get("/api/tickets/T-1001").content)["pause"] is None
 
 
 def test_healthz(http: TestClient) -> None:

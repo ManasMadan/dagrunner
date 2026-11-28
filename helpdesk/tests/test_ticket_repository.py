@@ -2,12 +2,13 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
 from core.statemachine import InvalidTransition
 from helpdesk import (
-    ActionTaken,
+    ActionOutcome,
     Author,
     DeliveryRequest,
     Message,
@@ -130,21 +131,31 @@ def test_a_reply_moves_the_ticket_by_its_resolution(
     assert ticket.messages[-1] == Message(author, name, "Here you go.", LATER)
 
 
-def test_a_closing_reply_with_an_action_adds_three_messages_in_order(
+@pytest.mark.parametrize(
+    ("outcome", "reference", "by", "note"),
+    [
+        ("done", "d-1", "sam", "Refund issued, reference d-1."),
+        ("declined", None, "sam", "Refund declined by sam."),
+        ("declined", None, None, "Refund declined."),
+    ],
+)
+def test_an_action_delivery_adds_its_note_and_keeps_the_status(
     store: TicketRepository,
+    outcome: Literal["done", "declined"],
+    reference: str | None,
+    by: str | None,
+    note: str,
 ) -> None:
-    """The action note, the reply and the closing note land in one step."""
+    """A tool's outcome is one system note, worded for done or declined, and the ticket stays
+    where it was."""
     store.create("ana", "a", "a", AT)
-    action = ActionTaken("issue_refund", "refund", "d-1")
-    request = DeliveryRequest("T-1001", "reply", "Refunded.", "closed", "sam", action)
-    store.deliver("r1:act:1", request, LATER)
+    action = ActionOutcome("issue_refund", "refund", outcome, reference)
+    request = DeliveryRequest("T-1001", "action", None, None, by, action)
+    store.deliver("r1:tool:1:issue_refund", request, LATER)
     ticket = store.get("T-1001")
-    assert ticket.status == TicketStatus.CLOSED
-    assert ticket.messages[1:] == (
-        Message(Author.SYSTEM, "", "Action taken: refund (reference d-1).", LATER),
-        Message(Author.ADMIN, "sam", "Refunded.", LATER),
-        Message(Author.SYSTEM, "", "Ticket closed.", LATER),
-    )
+    assert ticket.status == TicketStatus.RECEIVED
+    assert ticket.messages[1:] == (Message(Author.SYSTEM, "", note, LATER),)
+    assert ticket.thread() == [{"author": "customer", "body": "a\n\na"}]
 
 
 def test_a_reply_with_no_text_only_moves_the_ticket(store: TicketRepository) -> None:

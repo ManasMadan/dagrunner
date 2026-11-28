@@ -10,7 +10,8 @@ from helpdesk.schemas.message_answer import MessageAnswer
 
 
 class TicketAnswer(BaseModel):
-    """A ticket with its status, its run, its thread and the proposal its run waits with."""
+    """A ticket with its status, its run, its thread and the payload its run's pause waits
+    with: a tool call (`kind: tool`) or a reply (`kind: reply`)."""
 
     id: str
     customer: str
@@ -21,11 +22,11 @@ class TicketAnswer(BaseModel):
     created_at: datetime
     updated_at: datetime
     messages: list[MessageAnswer]
-    proposal: JsonObject | None
+    pause: JsonObject | None
 
     @classmethod
-    def of(cls, ticket: Ticket, proposal: JsonObject | None) -> TicketAnswer:
-        """Build the answer from a ticket and the proposal its run waits with, if any."""
+    def of(cls, ticket: Ticket, pause: JsonObject | None) -> TicketAnswer:
+        """Build the answer from a ticket and the payload its run waits with, if any."""
         return cls(
             id=ticket.id,
             customer=ticket.customer,
@@ -39,5 +40,5 @@ class TicketAnswer(BaseModel):
                 MessageAnswer(author=m.author, name=m.name, body=m.body, at=m.at)
                 for m in ticket.messages
             ],
-            proposal=proposal,
+            pause=pause,
         )

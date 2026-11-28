@@ -7,6 +7,7 @@ from datetime import datetime
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from helpdesk.dto.action_outcome_dto import ActionOutcome
 from helpdesk.dto.delivery_dto import Delivery
 from helpdesk.dto.delivery_request_dto import DeliveryRequest, Resolution
 from helpdesk.dto.message_dto import Message
@@ -157,14 +158,12 @@ class TicketRepository:
 
 
 def _delivered_messages(request: DeliveryRequest, at: datetime) -> list[Message]:
-    """The thread messages a delivery adds, in order: a note of the action it ran, its text
+    """The thread messages a delivery adds, in order: a note of the tool's outcome, its text
     (the assistant's when nobody decided it, marked when it is the acknowledgement, else the
-    admin's under their name), and a note
-    when it closes the ticket."""
+    admin's under their name), and a note when it closes the ticket."""
     messages: list[Message] = []
     if request.action is not None:
-        action = request.action
-        note = f"Action taken: {action.label} (reference {action.reference})."
+        note = _action_note(request.action, request.decided_by)
         messages.append(Message(Author.SYSTEM, "", note, at))
     if request.body is not None:
         ack = request.kind == "acknowledgement"
@@ -175,6 +174,16 @@ def _delivered_messages(request: DeliveryRequest, at: datetime) -> list[Message]
     if request.resolution == "closed":
         messages.append(Message(Author.SYSTEM, "", "Ticket closed.", at))
     return messages
+
+
+def _action_note(action: ActionOutcome, decided_by: str | None) -> str:
+    """The note of a tool's outcome: "Refund issued, reference d-1." or "Refund declined by
+    sam."."""
+    label = action.label[:1].upper() + action.label[1:]
+    if action.outcome == "done":
+        return f"{label} issued, reference {action.reference}."
+    by = f" by {decided_by}" if decided_by else ""
+    return f"{label} declined{by}."
 
 
 def _row(session: Session, ticket_id: str) -> TicketModel:

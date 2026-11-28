@@ -3,20 +3,20 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from helpdesk.dto.action_taken_dto import ActionTaken
+from helpdesk.dto.action_outcome_dto import ActionOutcome
 
-type DeliveryKind = Literal["acknowledgement", "reply"]
+type DeliveryKind = Literal["acknowledgement", "reply", "action"]
 type Resolution = Literal["answered", "open", "closed"]
 
 
 @dataclass(frozen=True, slots=True)
 class DeliveryRequest:
-    """A message for a ticket's thread: an acknowledgement, or a reply with its resolution, the
-    action run before it and possibly no text at all."""
+    """Something for a ticket's thread: an acknowledgement, a reply with its resolution and
+    possibly no text at all, or the outcome of a tool the admin decided."""
 
     ticket_id: str
     kind: DeliveryKind
     body: str | None
     resolution: Resolution | None
     decided_by: str | None
-    action: ActionTaken | None = None
+    action: ActionOutcome | None = None

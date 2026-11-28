@@ -14,7 +14,7 @@ from core.types import JsonObject, JsonValue
 from helpdesk import PlatformUnavailable, RunSnapshot
 from helpdesk.helpdesk_module import create_app, open_store
 from helpdesk.repositories.ticket_repository import TicketRepository
-from helpdesk.schemas.proposal_answer import ProposalAnswer
+from helpdesk.schemas.pause_answer import PauseAnswer
 
 AT = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
 
@@ -41,6 +41,7 @@ class FakePlatform:
     comments: list[str | None] = field(default_factory=list[str | None])
     replays: list[str] = field(default_factory=list[str])
     down: bool = False
+    refuse: bool = False
 
     def submit(self, ticket_id: str, ticket: JsonObject) -> str:
         """Record the submit and start a queued run named after the ticket."""
@@ -101,8 +102,8 @@ class FakePlatform:
             ],
             "result": None,
         }
-        proposal = None if payload is None else ProposalAnswer.model_validate(payload).dto()
-        return RunSnapshot(state, payload, detail, proposal)
+        pause = None if payload is None else PauseAnswer.model_validate(payload).dto()
+        return RunSnapshot(state, payload, detail, pause)
 
     def decide(
         self,
@@ -112,8 +113,11 @@ class FakePlatform:
         response: JsonObject | None,
         comment: str | None = None,
     ) -> None:
-        """Record the decision and move the run on, as the platform would."""
+        """Record the decision and move the run on, as the platform would; with `refuse` set
+        the platform reads runs but refuses every decision."""
         self._check()
+        if self.refuse:
+            raise PlatformUnavailable("dagrunner refused the approval: 422")
         self.decisions.append((run_id, decision, decided_by, response))
         self.comments.append(comment)
         self.states[run_id] = "ready" if decision == "approve" else "rejected"
@@ -150,25 +154,36 @@ def http(store: TicketRepository, platform: FakePlatform) -> TestClient:
 
 
 JSON_OBJECT = TypeAdapter(dict[str, object])
-REFUND: JsonObject = {
-    "tool": "issue_refund",
-    "label": "refund",
-    "args": {"reason": "charged twice", "amount_usd": 49.0},
-}
 DRAFT = "We issued a refund for the duplicate charge."
 
 
 def proposal(**fields: JsonValue) -> JsonObject:
-    """A proposal as the workflow's review asks with; `fields` replace the defaults."""
+    """A reply pause's payload as the workflow asks with; `fields` replace the defaults."""
     defaults: JsonObject = {
+        "kind": "reply",
         "turn": 1,
         "waiting_on": "admin",
         "customer_messages": 1,
         "classification": {"category": "billing", "severity": "high"},
         "draft": DRAFT,
-        "action": REFUND,
         "suggest_close": False,
         "close_reason": None,
+        "actions_done": [],
+        "actions_declined": [],
+    }
+    return defaults | fields
+
+
+def tool_request(**fields: JsonValue) -> JsonObject:
+    """A tool pause's payload as the guarded tool asks with; `fields` replace the defaults."""
+    defaults: JsonObject = {
+        "kind": "tool",
+        "turn": 1,
+        "customer_messages": 1,
+        "classification": {"category": "billing", "severity": "high"},
+        "tool": "issue_refund",
+        "label": "refund",
+        "args": {"reason": "charged twice", "amount_usd": 49.0},
     }
     return defaults | fields
 
@@ -203,20 +218,29 @@ def deliver(http: TestClient, key: str, **fields: object) -> tuple[int, dict[str
 
 
 def waiting(http: TestClient, platform: FakePlatform, **fields: JsonValue) -> str:
-    """A billing ticket whose run waits for review with a proposal."""
+    """A billing ticket whose run waits at the reply pause with a proposal."""
     sign_in(http)
     ticket_id = submit(http)
     pause(platform, ticket_id, **fields)
     return ticket_id
 
 
+def asking(http: TestClient, platform: FakePlatform, **fields: JsonValue) -> str:
+    """A billing ticket whose run waits inside the refund tool for the admin."""
+    sign_in(http)
+    ticket_id = submit(http)
+    platform.states[f"run-{ticket_id}"] = "awaiting_approval"
+    platform.payloads[f"run-{ticket_id}"] = tool_request(**fields)
+    return ticket_id
+
+
 def pause(platform: FakePlatform, ticket_id: str, **fields: JsonValue) -> None:
-    """Pause the ticket's run at its review with a proposal."""
+    """Pause the ticket's run at its reply pause with a proposal."""
     platform.states[f"run-{ticket_id}"] = "awaiting_approval"
     platform.payloads[f"run-{ticket_id}"] = proposal(**fields)
 
 
-def decide(http: TestClient, do: str, reply: str = "", turn: int = 1) -> int:
-    """Press one of the decision form's buttons; return the status code."""
-    data = {"do": do, "reply": reply, "admin": "sam", "turn": str(turn)}
+def decide(http: TestClient, do: str, reply: str = "", turn: int = 1, tool: str = "") -> int:
+    """Press one of the cards' buttons; return the status code."""
+    data = {"do": do, "reply": reply, "admin": "sam", "turn": str(turn), "tool": tool}
     return http.post("/admin/tickets/T-1001/decision", data=data).status_code

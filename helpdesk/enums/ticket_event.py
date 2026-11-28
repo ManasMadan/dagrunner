@@ -13,6 +13,7 @@ class TicketEvent(StrEnum):
     status.
     """
 
+    AWAIT_APPROVAL = "await_approval"
     AWAIT_REVIEW = "await_review"
     DELIVER_ANSWERED = "deliver_answered"
     DELIVER_OPEN = "deliver_open"

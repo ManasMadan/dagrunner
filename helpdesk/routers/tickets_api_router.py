@@ -13,8 +13,8 @@ def tickets_api_router(store: Tickets, sync: TicketSyncer) -> APIRouter:
 
     @router.get("/api/tickets/{ticket_id}")
     def get_ticket(ticket_id: str) -> TicketAnswer:
-        """The ticket in step with its run, with its thread and the waiting proposal, so a
-        script can read the turn and the action."""
+        """The ticket in step with its run, with its thread and the waiting pause, so a script
+        can read its kind, its turn and its tool or draft."""
         ticket, run = sync.execute(store.get(ticket_id))
         return TicketAnswer.of(ticket, None if run is None else run.approval_payload)
 

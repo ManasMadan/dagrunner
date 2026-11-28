@@ -1,12 +1,13 @@
 """The client against a fake dagrunner that speaks the run API's real shapes."""
 
 import json
+from collections.abc import Mapping
 
 import httpx
 import pytest
 from pydantic import TypeAdapter
 
-from helpdesk import PlatformUnavailable, Proposal, ProposedAction
+from helpdesk import PlatformUnavailable, Proposal, ProposedAction, ToolRequest
 from helpdesk.services.dagrunner_client import DagrunnerClient
 
 BODY = TypeAdapter(dict[str, object])
@@ -20,14 +21,25 @@ ACCEPTED = {
     "created_at": "2026-11-28T12:00:00Z",
 }
 PAYLOAD = {
+    "kind": "reply",
     "turn": 1,
     "waiting_on": "admin",
     "customer_messages": 1,
     "classification": {"category": "billing"},
     "draft": "Thanks",
-    "action": {"tool": "issue_refund", "label": "refund", "args": {"reason": "twice"}},
     "suggest_close": False,
     "close_reason": None,
+    "actions_done": [{"tool": "issue_refund", "label": "refund", "reference": "d-1"}],
+    "actions_declined": [],
+}
+TOOL_PAYLOAD = {
+    "kind": "tool",
+    "turn": 1,
+    "customer_messages": 1,
+    "classification": {"category": "billing"},
+    "tool": "issue_refund",
+    "label": "refund",
+    "args": {"reason": "twice"},
 }
 DETAIL = {
     "run_id": RUN_ID,
@@ -66,10 +78,12 @@ SUMMARY = {k: ACCEPTED[k] for k in ("run_id", "workflow", "version", "tenant_id"
 class FakeDagrunner:
     """Answers the three calls the helpdesk makes, and records each request."""
 
-    def __init__(self, status: int = 200) -> None:
-        """Answer approvals with `status`."""
+    def __init__(self, status: int = 200, payload: Mapping[str, object] = PAYLOAD) -> None:
+        """Answer approvals with `status`, and a run read with a pause asking with `payload`."""
         self.requests: list[httpx.Request] = []
         self.approval_status = status
+        request = {"node": "review", "payload": payload, "requested_at": "2026-11-28T12:00:04Z"}
+        self.detail = DETAIL | {"approval_request": request}
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         """Route one request the way the API does."""
@@ -78,7 +92,7 @@ class FakeDagrunner:
         if request.method == "POST" and path == "/runs":
             return httpx.Response(202, json=ACCEPTED)
         if request.method == "GET" and path == f"/runs/{RUN_ID}":
-            return httpx.Response(200, json=DETAIL)
+            return httpx.Response(200, json=self.detail)
         if request.method == "POST" and path == f"/runs/{RUN_ID}/approval":
             return httpx.Response(self.approval_status, json=SUMMARY | {"state": "ready"})
         if request.method == "POST" and path == f"/runs/{RUN_ID}/replay":
@@ -105,23 +119,33 @@ def test_submit_starts_a_helpdesk_run_keyed_on_the_ticket() -> None:
     }
 
 
-def test_run_reads_the_state_the_proposal_and_the_detail() -> None:
-    """The snapshot carries the state, the waiting review's payload read as a proposal, and the
-    whole detail."""
+def test_run_reads_the_state_the_reply_pause_and_the_detail() -> None:
+    """The snapshot carries the state, the waiting reply pause's payload read as a proposal,
+    and the whole detail."""
     run = client(FakeDagrunner()).run(RUN_ID)
     assert run.state == "awaiting_approval"
     assert run.approval_payload == PAYLOAD
-    assert run.proposal == Proposal(
+    assert run.pause == Proposal(
         turn=1,
         waiting_on="admin",
         customer_messages=1,
         classification={"category": "billing"},
         draft="Thanks",
-        action=ProposedAction("issue_refund", "refund", {"reason": "twice"}),
         suggest_close=False,
         close_reason=None,
     )
     assert run.detail == DETAIL
+
+
+def test_run_reads_a_tool_pause_by_its_kind() -> None:
+    """A payload of kind tool is read as the tool request it asks about."""
+    run = client(FakeDagrunner(payload=TOOL_PAYLOAD)).run(RUN_ID)
+    assert run.pause == ToolRequest(
+        turn=1,
+        customer_messages=1,
+        classification={"category": "billing"},
+        action=ProposedAction("issue_refund", "refund", {"reason": "twice"}),
+    )
 
 
 def test_a_run_not_waiting_has_no_review_payload() -> None:

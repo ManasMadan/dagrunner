@@ -1,5 +1,6 @@
-"""One turn of a ticket's loop: the decision panel, each button's response and its refusals,
-the customer's reply that makes the run plan again, and retrying or closing a failed ticket."""
+"""One turn of a ticket's loop: the tool card and the reply card, each button's response, every
+refusal shown on the ticket page, the customer's reply that makes the run plan again at either
+pause, and retrying or closing a failed ticket."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,15 +12,18 @@ from helpdesk.tests.conftest import (
     AT,
     DRAFT,
     FakePlatform,
+    asking,
     decide,
     deliver,
     pause,
     sign_in,
     submit,
+    tool_request,
     waiting,
 )
 
 RUN = "run-T-1001"
+DECISION = "/admin/tickets/T-1001/decision"
 
 
 def thread(*replies: str) -> list[JsonObject]:
@@ -28,53 +32,96 @@ def thread(*replies: str) -> list[JsonObject]:
     return [first, *({"author": "customer", "body": r} for r in replies)]
 
 
-def test_the_panel_shows_the_action_its_buttons_and_the_draft(
-    http: TestClient, platform: FakePlatform
+def click(http: TestClient, **fields: str) -> tuple[int, str]:
+    """Post the decision form with these fields over a valid click on turn 1; return the status
+    and where a redirect goes, or else the page."""
+    data = {"do": "send", "reply": "", "admin": "sam", "turn": "1", "tool": ""} | fields
+    response = http.post(DECISION, data=data)
+    return response.status_code, response.headers.get("location", response.text)
+
+
+def assert_refused(response: tuple[int, str], status: int, reason: str) -> str:
+    """The refusal is the ticket's page, under `status`, with the reason in a banner and no
+    reload; return the page."""
+    assert response[0] == status
+    page = response[1]
+    assert f"<b>Not done: {reason}.</b>" in page
+    assert '<a href="/admin/tickets/T-1001"><u>Reload the ticket</u></a>' in page
+    assert '<h3 style="margin:0;flex:1">Refund</h3>' in page
+    assert 'http-equiv="refresh"' not in page
+    return page
+
+
+def test_the_tool_card_shows_the_action_its_arguments_and_two_buttons(
+    http: TestClient, platform: FakePlatform, store: TicketRepository
 ) -> None:
-    """With an action proposed the form has all seven buttons, named after the action's label,
-    the action's arguments, the draft, the turn, and no reload."""
-    waiting(http, platform)
+    """A tool pause puts the ticket in Needs approval; the card names the action from its
+    label, lists the arguments, posts the turn and the tool, and has no reply box."""
+    asking(http, platform)
     page = http.get("/admin/tickets/T-1001").text
-    assert f"{DRAFT}</textarea>" in page
+    assert store.get("T-1001").status == TicketStatus.AWAITING_APPROVAL
+    assert "The assistant wants to issue a refund" in page
+    assert "<dt>amount_usd</dt><dd>49.0</dd>" in page
     assert 'name="turn" value="1"' in page
-    assert "amount_usd" in page
-    assert "49.0" in page
-    assert "written for approving the refund" in page
-    for do, text in [
-        ("approve_close", "Approve refund and close"),
-        ("approve", "Approve refund, keep open"),
-        ("reject_close", "Reject refund and close"),
-        ("reject", "Reject refund, keep open"),
-        ("send", "Send message"),
-        ("send_close", "Send and close"),
-        ("close", "Close without reply"),
-    ]:
-        assert f'name="do" value="{do}">{text}</button>' in page
-    assert '<button class="primary" name="do" value="approve">' in page
+    assert 'name="tool" value="issue_refund"' in page
+    assert '<button class="primary" name="do" value="approve_tool">Approve refund</button>' in page
+    assert '<button class="danger" name="do" value="reject_tool">Reject refund</button>' in page
+    assert "<textarea" not in page
+    assert 'value="send"' not in page
     assert 'http-equiv="refresh"' not in page
     assert 'class="high"' in page
 
 
-def test_a_suggested_close_highlights_the_closing_buttons(
+def test_a_null_argument_shows_as_a_dash(http: TestClient, platform: FakePlatform) -> None:
+    """An argument the assistant left empty is shown as a dash."""
+    asking(http, platform, label="password reset", tool="reset_password", args={"email": None})
+    page = http.get("/admin/tickets/T-1001").text
+    assert "The assistant wants to issue a password reset" in page
+    assert "<dt>email</dt><dd>\u2013</dd>" in page
+
+
+@pytest.mark.parametrize(("do", "approve"), [("approve_tool", True), ("reject_tool", False)])
+def test_the_tool_buttons_send_a_tool_decision(
+    http: TestClient, platform: FakePlatform, do: str, approve: bool
+) -> None:
+    """Approve and reject both approve the run at the platform, with only the tool decision in
+    the response, and go back to the ticket."""
+    asking(http, platform)
+    assert click(http, do=do, tool="issue_refund", reply="ignored") == (
+        303,
+        "/admin/tickets/T-1001",
+    )
+    assert platform.decisions == [
+        (RUN, "approve", "sam", {"type": "tool_decision", "approve": approve})
+    ]
+
+
+def test_the_reply_card_shows_the_draft_and_its_three_buttons(
+    http: TestClient, platform: FakePlatform, store: TicketRepository
+) -> None:
+    """A reply pause waiting on the admin puts the ticket in Needs reply, with the draft in the
+    box and Send message as the primary button."""
+    waiting(http, platform)
+    page = http.get("/admin/tickets/T-1001").text
+    assert store.get("T-1001").status == TicketStatus.AWAITING_REVIEW
+    assert f"{DRAFT}</textarea>" in page
+    assert 'name="turn" value="1"' in page
+    assert '<button class="primary" name="do" value="send">Send message</button>' in page
+    assert '<button class="" name="do" value="send_close">Send and close</button>' in page
+    assert '<button name="do" value="close">Close without reply</button>' in page
+    assert "approve_tool" not in page
+    assert 'http-equiv="refresh"' not in page
+
+
+def test_a_suggested_close_highlights_send_and_close(
     http: TestClient, platform: FakePlatform
 ) -> None:
-    """The page says why the assistant suggests closing and makes the closing buttons primary."""
-    waiting(http, platform, action=None, suggest_close=True, close_reason="It is solved.")
+    """The page says why the assistant suggests closing and makes Send and close primary."""
+    waiting(http, platform, suggest_close=True, close_reason="It is solved.")
     page = http.get("/admin/tickets/T-1001").text
     assert "The assistant suggests closing: It is solved." in page
     assert '<button class="primary" name="do" value="send_close">' in page
-    assert 'value="approve"' not in page
     assert '<button class="" name="do" value="send">' in page
-
-
-def test_with_no_action_only_the_reply_buttons_show(
-    http: TestClient, platform: FakePlatform
-) -> None:
-    """No tool call means no action buttons; Send message is the primary one."""
-    waiting(http, platform, action=None)
-    page = http.get("/admin/tickets/T-1001").text
-    assert 'value="reject"' not in page
-    assert '<button class="primary" name="do" value="send">' in page
 
 
 def test_a_proposal_waiting_on_the_customer_keeps_the_ticket_and_still_offers_a_close(
@@ -85,54 +132,43 @@ def test_a_proposal_waiting_on_the_customer_keeps_the_ticket_and_still_offers_a_
     sign_in(http)
     submit(http, "How do I export my data?", "CSV please")
     deliver(http, "r:act:0", resolution="answered", decided_by=None)
-    pause(platform, "T-1001", waiting_on="customer", draft=None, action=None)
+    pause(platform, "T-1001", waiting_on="customer", draft=None)
     page = http.get("/admin/tickets/T-1001").text
     assert store.get("T-1001").status == TicketStatus.ANSWERED
     assert "Waiting on the customer" in page
     assert "Assistant (automatic)" in page
     assert "Close without reply" in page
-    assert "</textarea>" in page
+    assert "></textarea>" in page
 
 
 @pytest.mark.parametrize(
-    ("do", "reply", "action", "close"),
+    ("do", "reply", "sent", "close"),
     [
-        ("approve_close", "Refunded.", "approve", True),
-        ("approve", "Refunded.", "approve", False),
-        ("reject_close", "We can't refund this.", "reject", True),
-        ("reject", "We can't refund this.", "reject", False),
-        ("send", "Looking into it.", None, False),
-        ("send_close", "Done.", None, True),
+        ("send", " Looking into it. ", "Looking into it.", False),
+        ("send_close", "Done.", "Done.", True),
+        ("send", "   ", None, False),
+        ("close", "unsent text", None, True),
     ],
 )
-def test_each_button_approves_with_its_decision(
+def test_each_reply_button_sends_its_decision(
     http: TestClient,
     platform: FakePlatform,
     do: str,
     reply: str,
-    action: str | None,
+    sent: str | None,
     close: bool,
 ) -> None:
-    """Every button approves the run; the response carries the reply, the action decision,
-    the close and the current thread, and the page goes back to the ticket."""
+    """Every reply button approves the run with the reply (null when blank, and always null for
+    Close without reply), the close and the current thread; the page then shows the run
+    working."""
     waiting(http, platform)
-    response = http.post(
-        "/admin/tickets/T-1001/decision",
-        data={"do": do, "reply": f" {reply} ", "admin": "sam", "turn": "1"},
-    )
-    assert (response.status_code, response.headers["location"]) == (303, "/admin/tickets/T-1001")
+    assert click(http, do=do, reply=reply) == (303, "/admin/tickets/T-1001")
     assert platform.decisions == [
         (
             RUN,
             "approve",
             "sam",
-            {
-                "type": "decision",
-                "thread": thread(),
-                "reply": reply,
-                "action": action,
-                "close": close,
-            },
+            {"type": "decision", "thread": thread(), "reply": sent, "close": close},
         )
     ]
     page = http.get("/admin/tickets/T-1001").text
@@ -149,8 +185,9 @@ def test_the_thread_sent_leaves_out_the_acknowledgement_and_the_notes(
     waiting(http, platform)
     ack = {"kind": "acknowledgement", "resolution": None, "decided_by": None, "body": "Got it"}
     deliver(http, "r:acknowledge", **ack)
-    action = {"tool": "issue_refund", "label": "refund", "reference": "d-1"}
-    deliver(http, "r:act:1", resolution="open", body="Refunded.", action=action)
+    action = {"tool": "issue_refund", "label": "refund", "outcome": "done", "reference": "d-1"}
+    deliver(http, "r:tool:1:issue_refund", kind="action", body=None, resolution=None, action=action)
+    deliver(http, "r:act:1", resolution="open", body="Refunded.")
     pause(platform, "T-1001")
     assert decide(http, "send") == 303
     sent = platform.decisions[0][3]
@@ -158,114 +195,186 @@ def test_the_thread_sent_leaves_out_the_acknowledgement_and_the_notes(
     assert sent["thread"] == [*thread(), {"author": "admin", "body": "Refunded."}]
 
 
-def test_a_blank_reply_sends_nothing_and_close_ignores_the_box(
+def test_a_stale_turn_shows_the_latest_with_what_was_typed(
     http: TestClient, platform: FakePlatform
 ) -> None:
-    """A blank box is a null reply; Close without reply sends null whatever the box holds."""
-    waiting(http, platform)
-    assert decide(http, "send", "   ") == 303
-    pause(platform, "T-1001")
-    assert decide(http, "close", "unsent text") == 303
-    assert [d[3] and d[3]["reply"] for d in platform.decisions] == [None, None]
-
-
-def test_a_stale_turn_is_409_and_sends_the_page_back(
-    http: TestClient, platform: FakePlatform
-) -> None:
-    """A click posted for an older proposal is refused with a reload to the ticket."""
+    """A click for an older turn is refused on the ticket's page, which shows the latest turn
+    with the reply and name as typed."""
     waiting(http, platform, turn=2)
-    response = http.post(
-        "/admin/tickets/T-1001/decision",
-        data={"do": "send", "reply": "x", "admin": "sam", "turn": "1"},
-    )
-    assert response.status_code == 409
-    assert "This ticket changed; here is the latest" in response.text
-    assert 'content="1; url=/admin/tickets/T-1001"' in response.text
+    response = click(http, reply="My own words", admin="kim", turn="1")
+    page = assert_refused(response, 409, "This ticket changed; here is the latest")
+    assert 'name="turn" value="2"' in page
+    assert "My own words</textarea>" in page
+    assert 'value="kim"' in page
     assert platform.decisions == []
 
 
-def test_a_run_that_is_not_paused_is_409(http: TestClient, platform: FakePlatform) -> None:
-    """A second click after the run resumed is refused."""
+def test_a_run_that_is_not_paused_is_refused(http: TestClient, platform: FakePlatform) -> None:
+    """A second click after the run resumed is refused, and the text is kept, since there is no
+    reply box to put it in."""
     sign_in(http)
     submit(http)
     platform.states[RUN] = "running"
-    assert decide(http, "send", "x") == 409
+    page = assert_refused(
+        click(http, reply="Still here"), 409, "This ticket changed; here is the latest"
+    )
+    assert '<textarea id="kept" readonly>Still here</textarea>' in page
 
 
-def test_a_customer_message_newer_than_the_proposal_is_409(
+def test_a_customer_message_newer_than_the_pause_is_refused(
     http: TestClient, platform: FakePlatform, store: TicketRepository
 ) -> None:
-    """The admin never answers a proposal that has not seen the customer's latest message."""
+    """The admin never answers a pause that has not seen the customer's latest message."""
     waiting(http, platform)
     store.add_message("T-1001", Message(Author.CUSTOMER, "ana", "Any news?", AT))
-    assert decide(http, "send", "x") == 409
+    assert_refused(click(http, reply="x"), 409, "This ticket changed; here is the latest")
+    # Drawing the page resumes the run with the customer's message; the admin's click is not sent.
+    assert [d[2] for d in platform.decisions] == ["helpdesk"]
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"do": "send", "tool": ""},
+        {"do": "close", "tool": ""},
+        {"do": "approve_tool", "tool": "reset_password"},
+        {"do": "reject_tool", "tool": ""},
+    ],
+)
+def test_a_click_for_another_card_or_tool_is_refused_at_a_tool_pause(
+    http: TestClient, platform: FakePlatform, fields: dict[str, str]
+) -> None:
+    """At a tool pause only the tool card's buttons for the same tool count."""
+    asking(http, platform)
+    assert_refused(click(http, **fields), 409, "This ticket changed; here is the latest")
     assert platform.decisions == []
 
 
-def test_approving_with_no_action_proposed_is_422(http: TestClient, platform: FakePlatform) -> None:
-    """There is nothing to approve or reject."""
-    waiting(http, platform, action=None)
-    assert decide(http, "approve", "x") == 422
-    assert decide(http, "reject_close") == 422
-    assert platform.decisions == []
-
-
-def test_a_reject_that_sends_the_draft_unchanged_is_422(
+def test_a_tool_button_at_the_reply_pause_is_refused(
     http: TestClient, platform: FakePlatform
 ) -> None:
-    """The draft says the refund was issued, so a reject must edit or clear it first."""
+    """A tool card left open after the tool was decided cannot approve it again."""
     waiting(http, platform)
-    response = http.post(
-        "/admin/tickets/T-1001/decision",
-        data={"do": "reject", "reply": f"{DRAFT}\n", "admin": "sam", "turn": "1"},
-    )
-    assert response.status_code == 422
-    assert response.text == "The draft was written for an approved refund; edit it or clear it"
+    response = click(http, do="approve_tool", tool="issue_refund")
+    assert_refused(response, 409, "This ticket changed; here is the latest")
     assert platform.decisions == []
 
 
-def test_a_reject_with_a_cleared_reply_sends_nothing(
-    http: TestClient, platform: FakePlatform
+@pytest.mark.parametrize(
+    ("fields", "reason"),
+    [
+        ({"admin": ""}, "Enter your name before you click"),
+        ({"admin": "   "}, "Enter your name before you click"),
+        ({"admin": "x" * 61}, "Your name can be at most 60 characters"),
+        ({"reply": "x" * 2001}, "The reply can be at most 2000 characters"),
+        ({"turn": ""}, "That click was not understood; try again"),
+        ({"turn": "-1"}, "That click was not understood; try again"),
+        ({"turn": "\u00b2"}, "That click was not understood; try again"),
+        ({"do": "approve"}, "That click was not understood; try again"),
+    ],
+)
+def test_a_field_the_helpdesk_cannot_take_is_refused_on_the_page(
+    http: TestClient, platform: FakePlatform, fields: dict[str, str], reason: str
 ) -> None:
-    """Clearing the box is the way to reject without a message."""
+    """A bad field is checked by the helpdesk, not answered as bare JSON: the ticket's page
+    says what is wrong and keeps the reply."""
     waiting(http, platform)
-    assert decide(http, "reject", "") == 303
-    assert platform.decisions[0][3] == {
-        "type": "decision",
-        "thread": thread(),
-        "reply": None,
-        "action": "reject",
-        "close": False,
-    }
+    page = assert_refused(click(http, **({"reply": "Kept"} | fields)), 422, reason)
+    if "reply" not in fields:
+        assert "Kept</textarea>" in page
+    assert platform.decisions == []
 
 
-def test_a_reject_of_a_proposal_with_no_draft_can_send_a_message(
+def test_a_click_with_no_fields_at_all_is_refused_on_the_page(
     http: TestClient, platform: FakePlatform
 ) -> None:
-    """With no draft there is nothing to send unchanged."""
-    waiting(http, platform, draft=None)
-    assert decide(http, "reject", "No refund, sorry.") == 303
+    """An empty post still gets the page."""
+    waiting(http, platform)
+    response = http.post(DECISION)
+    assert_refused((response.status_code, response.text), 422, "Enter your name before you click")
 
 
-def test_deciding_with_dagrunner_down_is_503(http: TestClient, platform: FakePlatform) -> None:
-    """The admin is told dagrunner is unavailable."""
+def test_a_platform_that_refuses_the_decision_keeps_the_reply(
+    http: TestClient, platform: FakePlatform
+) -> None:
+    """dagrunner reads the run but refuses the approval: the page says so, the card is still
+    there and the box holds what was typed."""
+    waiting(http, platform)
+    platform.refuse = True
+    response = click(http, reply="Edited reply")
+    page = assert_refused(response, 503, "dagrunner refused the approval: 422")
+    assert "Edited reply</textarea>" in page
+    assert platform.decisions == []
+
+
+def test_deciding_with_dagrunner_down_keeps_the_reply(
+    http: TestClient, platform: FakePlatform
+) -> None:
+    """With dagrunner out of reach there is no card to draw, so the typed reply is shown, read
+    only, under the reason."""
     waiting(http, platform)
     platform.down = True
-    response = http.post(
-        "/admin/tickets/T-1001/decision",
-        data={"do": "send", "reply": "x", "admin": "sam", "turn": "1"},
-    )
-    assert response.status_code == 503
-    assert "connection refused" in response.text
+    page = assert_refused(click(http, reply="Edited reply"), 503, "connection refused")
+    assert '<textarea id="kept" readonly>Edited reply</textarea>' in page
 
 
-def test_deciding_a_ticket_with_no_run_is_409(http: TestClient, platform: FakePlatform) -> None:
+def test_deciding_a_ticket_with_no_run_is_refused(http: TestClient, platform: FakePlatform) -> None:
     """A ticket whose submit failed has nothing to decide."""
     platform.down = True
     sign_in(http)
     submit(http)
     platform.down = False
-    assert decide(http, "close") == 409
+    assert_refused(click(http, do="close"), 409, "ticket T-1001 has no run")
+
+
+def test_deciding_an_unknown_ticket_is_404(http: TestClient) -> None:
+    """There is no page to show a refusal on."""
+    assert click(http)[0] == 404
+
+
+def test_the_refusal_page_never_reloads_while_the_run_works(
+    http: TestClient, platform: FakePlatform
+) -> None:
+    """A run that is working would reload the page, which would post to the decision again;
+    a refusal page never reloads."""
+    sign_in(http)
+    submit(http)
+    platform.states[RUN] = "running"
+    response = click(http, admin="")
+    assert_refused(response, 422, "Enter your name before you click")
+
+
+def test_a_customer_reply_at_the_tool_pause_resumes_the_run(
+    http: TestClient, platform: FakePlatform
+) -> None:
+    """At a tool pause the reply resumes the run too, so the tool does not run and the run
+    plans again."""
+    asking(http, platform)
+    http.post("/tickets/T-1001/reply", data={"body": "Actually, never mind"})
+    assert platform.decisions == [
+        (
+            RUN,
+            "approve",
+            "helpdesk",
+            {"type": "customer_replied", "thread": thread("Actually, never mind")},
+        )
+    ]
+
+
+def test_a_ticket_moves_from_approval_to_review_when_the_reply_pause_comes(
+    http: TestClient, platform: FakePlatform, store: TicketRepository
+) -> None:
+    """After the tool decision the run pauses for the reply, and the ticket follows to Needs
+    reply; an open ticket whose run asks for a tool goes to Needs approval."""
+    asking(http, platform)
+    http.get("/admin/tickets/T-1001")
+    pause(platform, "T-1001")
+    http.get("/admin/tickets/T-1001")
+    assert store.get("T-1001").status == TicketStatus.AWAITING_REVIEW
+    deliver(http, "r:act:1", resolution="open")
+    platform.payloads[RUN] = tool_request(turn=2)
+    http.get("/admin/tickets/T-1001")
+    assert store.get("T-1001").status == TicketStatus.AWAITING_APPROVAL
 
 
 def test_a_customer_reply_resumes_the_waiting_run(
@@ -396,7 +505,8 @@ def test_a_retry_the_platform_refuses_leaves_the_ticket_failed(
     """With dagrunner down the retry is 503 and the ticket stays failed."""
     failed(http, platform)
     platform.down = True
-    assert http.post("/admin/tickets/T-1001/retry").status_code == 503
+    response = http.post("/admin/tickets/T-1001/retry")
+    assert_refused((response.status_code, response.text), 503, "connection refused")
     assert store.get("T-1001").status == TicketStatus.FAILED
 
 
@@ -406,10 +516,16 @@ def test_only_a_failed_ticket_with_a_run_can_be_retried(
     """A live ticket is 409 before the platform is called; a failed one with no run is 409."""
     sign_in(http)
     submit(http)
-    assert http.post("/admin/tickets/T-1001/retry").status_code == 409
+    response = http.post("/admin/tickets/T-1001/retry")
+    assert_refused(
+        (response.status_code, response.text), 409, "This ticket changed; here is the latest"
+    )
     platform.down = True
     submit(http)
-    assert http.post("/admin/tickets/T-1002/retry").status_code == 409
+    response = http.post("/admin/tickets/T-1002/retry")
+    assert response.status_code == 409
+    assert "<b>Not done: ticket T-1002 has no run.</b>" in response.text
+    assert '<a href="/admin/tickets/T-1002">' in response.text
     assert platform.replays == []
 
 
@@ -422,5 +538,8 @@ def test_closing_a_failed_ticket_leaves_its_run_alone(
     ticket = store.get("T-1001")
     assert (ticket.status, ticket.messages[-1].body) == (TicketStatus.CLOSED, "Ticket closed.")
     assert platform.replays == []
+    platform.states["run-T-1002"] = "running"
     submit(http)
-    assert http.post("/admin/tickets/T-1002/close").status_code == 409
+    response = http.post("/admin/tickets/T-1002/close")
+    assert response.status_code == 409
+    assert "<b>Not done: This ticket changed; here is the latest.</b>" in response.text
