@@ -14,7 +14,10 @@ writes one log line whichever model answered.
   thing to a real model that makes no tool call; JSON that does not fit raises pydantic's
   `ValidationError`. The mock does not cover `include_raw`, a `method` or other
   structured-output options, nor a dict schema; it raises `UnsupportedOption` or
-  `InvalidSchema`, both permanent, rather than ignore them.
+  `InvalidSchema`, both permanent, rather than ignore them. A responder that answers with an
+  `AIMessage` instead of text gives the model's tool calls too, and `bind_tools(tools)` binds
+  the tools in OpenAI form as a real model does; the responder decides the calls, so the mock
+  ignores the bound tools, and it refuses a `tool_choice` or any other option the same way.
 - `LLM_MODE=real`: `init_chat_model(LLM_MODEL)`, with the model written as `provider:model`,
   for example `anthropic:claude-fable-5-2`. `langchain-anthropic` is installed; another provider
   needs its LangChain package added. The provider reads its own API key from the environment

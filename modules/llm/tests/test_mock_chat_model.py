@@ -3,7 +3,9 @@ from typing import Literal
 
 import pytest
 from langchain_core.exceptions import OutputParserException
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolCall
+from langchain_core.runnables import RunnableBinding
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import BaseModel, ValidationError
 
 from modules.llm import InvalidSchema, UnsupportedOption
@@ -88,3 +90,40 @@ def test_the_mock_does_not_sleep_without_a_delay() -> None:
     waits: list[float] = []
     MockChatModel(responder=lambda _: "ok", sleep=waits.append).invoke("hi")
     assert waits == []
+
+
+class Lookup(BaseModel):
+    """A tool's arguments, as a manager declares them."""
+
+    query: str
+
+
+def test_a_responder_can_answer_with_tool_calls() -> None:
+    """An `AIMessage` from the responder keeps its tool calls, with word-count usage."""
+    call: ToolCall = {"name": "lookup", "args": {"query": "refund"}, "id": "call-1"}
+    model = MockChatModel(responder=lambda _: AIMessage("let me check", tool_calls=[call]))
+    reply = model.bind_tools([Lookup]).invoke("hi there")
+    assert isinstance(reply, AIMessage)
+    assert reply.content == "let me check"
+    assert [(c["name"], c["args"]) for c in reply.tool_calls] == [("lookup", {"query": "refund"})]
+    assert reply.usage_metadata == {"input_tokens": 2, "output_tokens": 3, "total_tokens": 5}
+
+
+def test_bind_tools_binds_the_tools_in_openai_form() -> None:
+    """The tools are converted as a real model's `bind_tools` would, and the responder ignores
+    them."""
+    model = MockChatModel(responder=lambda _: "ok")
+    bound = model.bind_tools([Lookup])
+    assert isinstance(bound, RunnableBinding)
+    assert bound.kwargs["tools"] == [convert_to_openai_tool(Lookup)]
+    assert bound.invoke("hi").content == "ok"
+
+
+def test_bind_tools_options_the_mock_does_not_cover_are_refused() -> None:
+    """A tool choice or any other option raises, as with structured output."""
+    model = MockChatModel(responder=lambda _: "ok")
+    with pytest.raises(UnsupportedOption, match="tool_choice"):
+        model.bind_tools([Lookup], tool_choice="any")
+    with pytest.raises(UnsupportedOption, match="parallel_tool_calls") as caught:
+        model.bind_tools([Lookup], parallel_tool_calls=False)
+    assert caught.value.options == ("parallel_tool_calls",)

@@ -9,11 +9,14 @@ from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable, RunnableLambda
+from langchain_core.tools import BaseTool
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from modules.llm.errors import InvalidSchema, UnsupportedOption
 
-type Responder = Callable[[Sequence[BaseMessage]], str]
+# A responder answers with text, or with an `AIMessage` when the answer carries tool calls.
+type Responder = Callable[[Sequence[BaseMessage]], str | AIMessage]
 
 # Reads any JSON value, typed as object rather than the Any `json.loads` returns.
 _JSON = TypeAdapter(object)
@@ -46,14 +49,22 @@ class MockChatModel(BaseChatModel):
         run_manager: CallbackManagerForLLMRun | None = None,
         **kwargs: object,
     ) -> ChatResult:
-        """Wait for the delay, then answer with the responder's text and word-count usage."""
+        """Wait for the delay, then answer with the responder's text, its tool calls if it made
+        any, and word-count usage.
+
+        A `tools` option from `bind_tools` is ignored: the responder holds the rules.
+        """
         if self.delay_s:
             self.sleep(self.delay_s)
-        text = self.responder(messages)
+        answer = self.responder(messages)
+        text, tool_calls = (
+            (answer.text, answer.tool_calls) if isinstance(answer, AIMessage) else (answer, [])
+        )
         input_tokens = sum(_words(message.text) for message in messages)
         output_tokens = _words(text)
         message = AIMessage(
             text,
+            tool_calls=tool_calls,
             usage_metadata={
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
@@ -94,3 +105,20 @@ class MockChatModel(BaseChatModel):
             return pydantic_schema.model_validate(data)
 
         return self | RunnableLambda(parse)
+
+    def bind_tools(
+        self,
+        tools: Sequence[dict[str, object] | type | Callable[..., object] | BaseTool],
+        *,
+        tool_choice: str | None = None,
+        **kwargs: object,
+    ) -> Runnable[LanguageModelInput, AIMessage]:
+        """Bind the tools in the form a real model sends them; the responder decides the calls.
+
+        A tool choice or any other option raises `UnsupportedOption`, as in
+        `with_structured_output`, since the mock would only ignore it.
+        """
+        options = (*(["tool_choice"] if tool_choice is not None else []), *sorted(kwargs))
+        if options:
+            raise UnsupportedOption(options)
+        return self.bind(tools=[convert_to_openai_tool(tool) for tool in tools])
