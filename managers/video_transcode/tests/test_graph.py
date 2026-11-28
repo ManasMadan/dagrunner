@@ -84,5 +84,5 @@ def test_the_yaml_registers_against_both_versions() -> None:
         assert set(others.values()) == {"1c0.5m"}
         assert (snap.name, snap.version, sorted(snap.nodes)) == ("video_transcode", version, nodes)
         assert [(s.name, s.cron, s.tenant_id) for s in snap.schedules] == [
-            ("demo-every-minute", "* * * * *", "demo")
+            ("nightly", "0 3 * * *", "demo")
         ]

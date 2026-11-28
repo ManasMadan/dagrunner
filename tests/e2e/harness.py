@@ -6,8 +6,8 @@ when a test asks for them. Each process writes its log lines to its own file, wh
 test reads what happened inside a worker and its segment children.
 
 The workflows are registered from a copy of `workflows/` with every schedule taken out. The
-video workflow's `demo-every-minute` entry would otherwise fire a run every minute and take
-the single `transcode` slot from the run a test is watching. Cron firing once per tick is
+video workflow's `nightly` entry could otherwise fire during a test and take the single
+`transcode` slot from the run a test is watching. Cron firing once per tick is
 covered by the scheduler's own tests and by demo 10.
 
 `restart_all` restarts the platform's processes, not Postgres or RabbitMQ: the containers

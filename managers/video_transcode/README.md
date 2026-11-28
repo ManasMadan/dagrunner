@@ -29,8 +29,8 @@ Version 1 is split, transcode, publish, with its settings in `workflows/video_tr
 Version 2 adds `verify`, with its settings in `workflows/next/video_transcode.yaml`, which the
 setup loads only when asked. I keep both registered so a run pinned to version 1 can be watched
 finishing after version 2 is loaded (spec section 19). Both files carry the
-`demo-every-minute` schedule for tenant `demo`, since only the latest version's schedules are
-live.
+`nightly` schedule (03:00 UTC) for tenant `demo`, since only the latest version's schedules
+are live.
 
 ## Running it locally
 

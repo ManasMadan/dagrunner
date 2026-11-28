@@ -2,8 +2,10 @@ name: video_transcode
 version: 1
 description: Split a video into chunks, encode them on the bigger pool, publish a summary.
 schedules:
-  - name: demo-every-minute
-    cron: "* * * * *"
+  # Once a day, so an idle stack stays idle. Demo 10 moves the next fire time into the past
+  # to show a tick without waiting for 03:00 UTC.
+  - name: nightly
+    cron: "0 3 * * *"
     tenant_id: demo
     input: {video_id: demo, chunks: 20, work_per_chunk: 1500000}
 defaults:
